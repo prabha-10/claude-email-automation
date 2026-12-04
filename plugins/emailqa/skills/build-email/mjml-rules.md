@@ -23,7 +23,7 @@ Learned from real Litmus runs. Follow all of them unless the user says otherwise
 - Export at 2× the display width and set the display `width` explicitly.
 - Every `<img>` has `alt`. Use descriptive alt for content images, and `alt=""` only for decorative icons next to their own text label.
 - No SVG or WebP.
-- Images must be hosted at absolute https URLs before any Klaviyo or Litmus test.
+- Images are hosted at absolute https URLs from the start: `host_images` uploads them to the Klaviyo TEST account before the MJML is written, and the MJML uses those links.
 
 ## Buttons
 

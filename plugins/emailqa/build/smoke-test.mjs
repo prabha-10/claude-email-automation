@@ -157,6 +157,26 @@ check(!r.isError && r.data.client === "acme-outdoors", "new_client", r.text);
 r = await b.call("new_client", { name: "Bad", litmus_address: "someone@gmail.com" });
 check(r.isError, "new_client refuses a non-Litmus folder address");
 
+// Test clients: demo values with no question, and no handoff.
+r = await b.call("new_client", { name: "Trial Brand", test_client: true });
+check(!r.isError && r.data.config.testClient === true, "new_client records a test client", r.text);
+r = await b.call("list_clients");
+check(
+  !r.isError && r.data.clients.find((c) => c.client === "trial-brand")?.test_client === true && r.data.clients.find((c) => c.client === "acme-outdoors")?.test_client === false,
+  "list_clients shows which client is a test client",
+  r.text
+);
+r = await b.call("new_email", { client: "trial-brand", name: "Demo" });
+check(!r.isError && r.data.test_client === true && r.data.demo_link_base === "https://www.google.com/?demo=", "new_email gives a test client the demo link base", r.text);
+r = await b.call("new_email", { client: "acme-outdoors", name: "Real One" });
+check(!r.isError && !("test_client" in r.data) && !("demo_link_base" in r.data), "new_email gives a real client no demo link base", r.text);
+r = await b.call("set_test_values", { client: "acme-outdoors", email: "real-one", values: [{ label: "Shop link", value: "https://example.com/?shop" }] });
+writeFileSync(path.join(ws, "clients", "acme-outdoors", "emails", "real-one", "email.mjml"), '<mjml><mj-body><mj-section><mj-column><mj-button href="https://example.com/?shop">Shop</mj-button></mj-column></mj-section></mj-body></mjml>');
+r = await b.call("replace_test_values", { client: "acme-outdoors", emails: ["real-one"], answers: [{ label: "Shop link", real: "https://www.google.com/?demo=shop" }] });
+check(!r.isError && r.data.emails[0].replaced.length === 0 && /test clients only/.test(r.data.emails[0].skipped?.[0]?.reason || ""), "replace_test_values refuses demo links for a real client", r.text);
+r = await b.call("pack_images_for_client", { client: "trial-brand", email: "demo" });
+check(r.isError && /test client/.test(r.text), "pack_images_for_client refuses a test client", r.text);
+
 r = await b.call("new_email", { client: "acme-outdoors", name: "Spring Teaser", group: "Spring Campaign" });
 check(!r.isError && r.data.email === "spring-campaign/spring-teaser", "new_email in a group subfolder", r.text);
 const emailDir = path.join(ws, "clients", "acme-outdoors", "emails", "spring-campaign", "spring-teaser");
@@ -709,6 +729,17 @@ check(r.isError && /no Klaviyo template/.test(r.text), "send_test_email needs a 
 check((await k.tools()).includes("host_images"), "tool host_images listed");
 r = await k.call("host_images", { client: "acme-outdoors", email: "spring-campaign/spring-teaser" });
 check(!r.isError && r.data.not_hosted?.length === 3 && r.data.not_hosted.every((n) => /No Klaviyo key/.test(n.error)), "host_images finds the img and background references", r.text);
+// Build phase: host_images before email.mjml exists uploads every image in images/.
+r = await k.call("host_images", { client: "trial-brand", email: "demo" });
+check(r.isError && /No email.mjml and no images/.test(r.text), "host_images before the MJML needs exported images", r.text);
+writePng(path.join(ws, "clients", "trial-brand", "emails", "demo", "images", "icon.png"), 8, 8, () => [255, 255, 255, 255]);
+writeFileSync(path.join(ws, "clients", "trial-brand", "emails", "demo", "images", "notes.txt"), "not an image");
+r = await k.call("host_images", { client: "trial-brand", email: "demo" });
+check(
+  !r.isError && r.data.not_hosted?.length === 1 && r.data.not_hosted[0].file === "images/icon.png" && /No Klaviyo key/.test(r.data.not_hosted[0].error) && "links" in r.data,
+  "host_images before the MJML uploads every image in images/ and returns links",
+  r.text
+);
 {
   // Litmus rounds: at most 2 per email, and never the same template twice.
   const recordFile = path.join(emailDir, "email.json");

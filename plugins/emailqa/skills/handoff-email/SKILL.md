@@ -53,6 +53,8 @@ Rules:
 
 ## 1. Make sure that it is ready
 
+A test client (`list_clients` shows `test_client: true`) has no handoff, and `pack_images_for_client` refuses it. Tell the user so. If the client is real after all, `update_client` with `test_client: false` makes it real, and its emails then need real links and a test.
+
 Read the email's record, `clients/<client>/emails/<email>/email.json`. `list_emails` shows its version and latest test. The latest entry in `tests` must be for the current `version`, and `last_test.open_problems` must be 0. If not, finish the test-email skill first. `pack_images_for_client` also refuses while test variants are still in `email.mjml`: the test-email skill removes them with `resolve_variants` and tests the result.
 
 If `list_emails` shows `missing_info` for the email, finish it before you pack:
@@ -126,6 +128,16 @@ Browser. The yes from step 4 covers this import:
 5. Look at the template, and read only. Open the card's ⋮ → **Preview** and note the **Template ID**. Then click **Edit template**, wait about 6 seconds, and run the "check an imported template's links" snippet. It must show 0 test-account links, and as many client links as the final file has. To leave, go to the templates list. Never type in the editor or press **Save**.
 
 By hand. Give the handler the final file and the same steps.
+
+## Several emails
+
+Hand off a batch in one pass, not one email at a time:
+
+1. Step 1 for every email: one `list_emails` call. Ask for all open links of all the emails in one message.
+2. Step 3: call `pack_images_for_client` for every email in one message. These are fast tool calls.
+3. Step 4: one question for the whole batch. It names the account, the number of files and their names for each email, and the template names. On a yes, upload the files of all the emails in the same Select media dialog, in calls of at most 10 MB. A shared image (the logo, icons) is packed only for the first email that needs it.
+4. Step 5: call `apply_client_image_links` for every email in one message. Give each call every link from step 4: each tool matches only its own images by content.
+5. Step 6: import the templates one after another, in your one Chrome tab. The Klaviyo editor is one page at a time.
 
 ## 7. Report
 

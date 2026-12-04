@@ -25,6 +25,16 @@ if (srcVersion !== plugin.version) {
   process.exit(1);
 }
 
+// pngjs 7 calls zlib.Inflate without `new`, which throws on Node 27 and later. Swap in a shim (see the file).
+const pngjsSyncInflate = {
+  name: "pngjs-sync-inflate",
+  setup(b) {
+    b.onResolve({ filter: /^\.\/sync-inflate(\.js)?$/ }, (args) =>
+      args.importer.includes(`${path.sep}pngjs${path.sep}`) ? { path: path.join(here, "shims", "pngjs-sync-inflate.cjs") } : undefined
+    );
+  },
+};
+
 await rm(dist, { recursive: true, force: true });
 for (const [name, entry] of Object.entries(entries)) {
   await build({
@@ -41,6 +51,7 @@ for (const [name, entry] of Object.entries(entries)) {
     external: ["typescript"], // optional loader inside cosmiconfig (mjml config), never used
     // CommonJS dependencies (mjml, juice…) call require(); give the ES module bundle a real one.
     banner: { js: "import { createRequire as __emailqaRequire } from 'node:module'; const require = __emailqaRequire(import.meta.url);" },
+    plugins: [pngjsSyncInflate],
     logLevel: "warning",
   });
   const { size } = await stat(path.join(dist, `${name}.mjs`));

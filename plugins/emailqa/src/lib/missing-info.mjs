@@ -13,6 +13,11 @@ import path from "node:path";
 
 const sha256 = (s) => createHash("sha256").update(s).digest("hex");
 
+// Test clients (client.json testClient: true) get demo values in place of missing information, with no
+// question to the user. A demo link must respond, because the pre-check fetches every link, and it must not
+// be an example.com link, because those are test values. One base for every demo link, e.g. <base>shop-now.
+export const DEMO_LINK_BASE = "https://www.google.com/?demo=";
+
 export const isLinkValue = (v) => /^(https?:\/\/|mailto:|tel:)/i.test(String(v || "").trim());
 export const kindOf = (v) => (isLinkValue(v) ? "link" : "text");
 export const isTestDomain = (v) => /\bexample\.(com|org|net)\b/i.test(String(v || ""));

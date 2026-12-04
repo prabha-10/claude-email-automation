@@ -11,7 +11,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { createHash } from "node:crypto";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { VERSION, envValue, now, readJson, registerTools, writeJson } from "./lib/common.mjs";
 import { isAllowedRecipient, litmusBases, requireEmail, requireWorkspace, saveRecord, within } from "./lib/workspace.mjs";
@@ -56,6 +56,22 @@ function apiKey() {
 
 const fingerprint = (key) => createHash("sha256").update(key).digest("hex").slice(0, 12);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Builder agents upload images at the same time, and the emails of one client share one upload cache
+// (.cache/klaviyo-images.json). Without a lock, two uploads read the cache, upload, and write it back: one
+// entry is lost, and a shared image (logo, icons) is uploaded twice. Calls that use the same key run one
+// after another; other keys run at the same time.
+const locks = new Map();
+function withLock(key, fn) {
+  const before = locks.get(key) || Promise.resolve();
+  const run = before.then(fn, fn);
+  const tail = run.catch(() => {});
+  locks.set(key, tail);
+  tail.then(() => {
+    if (locks.get(key) === tail) locks.delete(key);
+  });
+  return run;
+}
 
 async function klaviyo(method, pathAndQuery, { json, form } = {}) {
   const key = apiKey();
@@ -172,24 +188,56 @@ tool(
 
 tool(
   "host_images",
-  "Host every image the email uses in ONE call, instead of upload_image per file and hand edits: finds each ../images/<file> reference in email.mjml (mj-image src, background-url, CSS url() and Outlook VML), uploads it (reusing unchanged files), and rewrites email.mjml to the hosted links. Also re-uploads images hosted earlier whose file changed since, and swaps their links. Then run compile_email and precheck_email.",
-  { client: clientArg, email: emailArg },
-  async ({ client, email }) => {
+  "Host the email's images on the Klaviyo TEST account in ONE call, instead of upload_image per file and hand edits. Build phase: call it right after the image export, before email.mjml exists. It uploads every image in images/ and returns `links` (../images/<file> → hosted link), so the MJML uses the CDN links from the start. Later: it finds each ../images/<file> reference in email.mjml (mj-image src, background-url, CSS url() and Outlook VML), uploads it (reusing unchanged files), and rewrites email.mjml to the hosted links. It also re-uploads images hosted earlier whose file changed since (after convert_image, crop_image or lift_blacks), and swaps their links. Then run compile_email and precheck_email.",
+  {
+    client: clientArg,
+    email: emailArg,
+    all_images: z
+      .boolean()
+      .default(false)
+      .describe("true: also upload every image in images/ that email.mjml does not use yet. Without email.mjml, every image in images/ is uploaded anyway."),
+  },
+  async ({ client, email, all_images }) => {
     const e = await requireEmail(client, email);
-    const mjmlFile = await within(e.emailDir, "email.mjml").catch(() => {
-      throw new Error(`No email.mjml yet in ${e.emailDir}.`);
-    });
-    let mjml = await readFile(mjmlFile, "utf8");
+    const mjmlFile = await within(e.emailDir, "email.mjml", { mustExist: false });
+    let mjml = await readFile(mjmlFile, "utf8").catch(() => null);
     const hosted = [];
     const missing = [];
+    // 0. Build phase: every image in images/, before the MJML uses it.
+    if (mjml === null || all_images) {
+      const imagesDir = await within(e.emailDir, "images", { mustExist: false });
+      const names = await readdir(imagesDir, { withFileTypes: true }).catch(() => []);
+      for (const d of names.filter((d) => d.isFile() && IMAGE_TYPES[path.extname(d.name).toLowerCase()]).sort((a, b) => a.name.localeCompare(b.name))) {
+        const file = `images/${d.name}`;
+        try {
+          hosted.push(await hostImage(e, client, file));
+        } catch (err) {
+          missing.push({ file, error: String(err.message || err) });
+        }
+      }
+    }
+    if (mjml === null) {
+      if (!hosted.length && !missing.length) throw new Error(`No email.mjml and no images in ${e.emailDir}/images yet. Export the images first.`);
+      return {
+        hosted: hosted.map(({ file, url, reused }) => ({ file, url, ...(reused ? { reused } : { uploaded: true }) })),
+        links: Object.fromEntries(hosted.map((h) => [`../${h.file}`, h.url])),
+        uploaded: hosted.filter((h) => !h.reused).length,
+        reused: hosted.filter((h) => h.reused).length,
+        ...(missing.length && { not_hosted: missing }),
+        next: missing.length
+          ? "Fix the files in not_hosted, then call host_images again."
+          : "Write email.mjml with these links. After you change an image file, call host_images again: it uploads the changed file and swaps its link.",
+      };
+    }
     // 1. Local references.
     const local = [...new Set([...mjml.matchAll(/\.\.\/images\/[^"'()\s<>]+/g)].map((m) => m[0]))];
     for (const ref of local) {
       const file = ref.replace(/^\.\.\//, "");
       try {
-        const r = await hostImage(e, client, file);
+        const earlier = hosted.find((h) => h.file === file);
+        const r = earlier || (await hostImage(e, client, file));
         mjml = mjml.split(ref).join(r.url);
-        hosted.push(r);
+        if (!earlier) hosted.push(r);
       } catch (err) {
         missing.push({ file, error: String(err.message || err) });
       }
@@ -231,6 +279,13 @@ async function hostImage(e, client, file) {
     const sha = createHash("sha256").update(bytes).digest("hex");
     const fp = fingerprint(apiKey());
     const cacheFile = path.join(e.dir, ".cache", "klaviyo-images.json");
+    // One upload at a time per client: the cache and email.json are read, changed and written in the lock.
+    return withLock(cacheFile, () => hostImageLocked({ e, client, abs, rel, type, size, bytes, sha, fp, cacheFile }));
+  }
+}
+
+async function hostImageLocked({ e, client, abs, rel, type, size, bytes, sha, fp, cacheFile }) {
+  {
     const cache = await readJson(cacheFile, {});
     let img = null;
     let reused = false;
@@ -261,13 +316,16 @@ async function hostImage(e, client, file) {
       await mkdir(path.dirname(cacheFile), { recursive: true });
       await writeJson(cacheFile, cache);
     }
-    const k = (e.record.klaviyo ||= {});
+    // Read email.json again: another upload_image call for this email can have saved it since this call began.
+    const record = await readJson(e.recordFile, e.record);
+    const k = (record.klaviyo ||= {});
     k.images ||= {};
     k.supersededImages ||= [];
     const previous = k.images[rel];
     if (previous && previous !== img.url) k.supersededImages.push({ file: rel, url: previous, replacedAt: now() });
     k.images[rel] = img.url;
-    await saveRecord(e.recordFile, e.record);
+    await saveRecord(e.recordFile, record);
+    e.record.klaviyo = record.klaviyo;
     return { file: rel, url: img.url, id: img.id, reused, ...(previous && previous !== img.url && { replaced: previous }) };
   }
 }

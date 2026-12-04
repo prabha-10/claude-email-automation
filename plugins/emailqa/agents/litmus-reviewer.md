@@ -1,6 +1,6 @@
 ---
 name: litmus-reviewer
-description: Reads one EmailQA test email in Litmus, including the checklist, alerts and key client previews. Saves the screenshots into the email's qa/v<version>/ folder and returns the findings as JSON. Use it from the test-email skill after send_test_email, one agent per email. Several can run at the same time, each in its own browser tab.
+description: Reads one EmailQA test email in Litmus, including the checklist, alerts and key client previews. Saves the screenshots into the email's qa/v<version>/ folder and returns the findings as JSON. Use it from the test-email skill after send_test_email. Round 1 uses two agents per email at the same time, each with its own group of clients and its own browser tab. Only the agent with checklist true reads the checklist.
 model: sonnet
 ---
 
@@ -13,7 +13,9 @@ The caller gives you:
 - The send time.
 - Optional: the Litmus folder of the client.
 - The path of `design/figma.png`.
-- Optional: the clients to open. For example, after a dark-mode warning in the pre-check, the caller names the dark-mode clients.
+- Optional: the clients to open. For example, after a dark-mode warning in the pre-check, the caller names the dark-mode clients. When two agents review the same email, each one gets its own group of clients.
+- `checklist`: true or false. Only one agent per email reads the checklist. If the caller does not say, read it in round 1.
+- Optional: `known_limits`. Each item names a client and an area, for example "Outlook 2021 dark: hero text". Lessons say that no fix is proven for it, and no plan item tests it in this round. For these, take one screenshot of that area only, as a record. Do not scroll the whole client for them.
 - From round 2 on: the items of the fix plan. Each item names the client apps to check and the `proof` line, which says what the screenshot must show for the fix to count. An item with variants also gives the variant ids.
 
 Report what you see. Do not name causes and do not suggest fixes. A guess about a cause, for example "Word resizing", sends the next round the wrong way. The caller finds causes with the lessons file and a search. If you cannot tell what you see, say "unclear" and keep the screenshot.
@@ -48,8 +50,8 @@ Read the links with the `javascript_tool` call above. Klaviyo test sends arrive 
 
 1. Open `https://litmus.com/folders/<folder>/emails/<id>/checklist`, and wait 10 seconds. The short form `/emails/<id>/...` shows a 404 page.
 2. Read the links again. A preview thumbnail links to `/checklist/tests/<test id>`. Note the test id.
-3. Round 1: read the checklist from screenshots. Record the Send Readiness alert count and the three Compliance results: physical address, unsubscribe link and one-click unsubscribe. Also record the WCAG issue count, broken links, and the preview text that Litmus shows. In Accessibility, read only the counts. The "Best practices" items are optional, and the caller matches them with `library/known-noise.md`.
-4. From round 2 on, skip the checklist unless the plan names it.
+3. Round 1, with `checklist` true: read the checklist from screenshots. Record the Send Readiness alert count and the three Compliance results: physical address, unsubscribe link and one-click unsubscribe. Also record the WCAG issue count, broken links, and the preview text that Litmus shows. In Accessibility, read only the counts. The "Best practices" items are optional, and the caller matches them with `library/known-noise.md`.
+4. With `checklist` false, and from round 2 on, skip the checklist unless the plan names it. Still read the links on the page to find the test id.
 
 ## 3. Look at the key clients
 
@@ -68,7 +70,9 @@ The client-view link is `https://litmus.com/checklist/tests/<test id>#<anchor>`.
 
 Open the clients that the caller names, and the client apps of the plan items first. If the caller names none, open Outlook 2021, Gmail (Chrome), Apple Mail, iPhone (latest) and Gmail App Android dark. Check that each view shows the expected client name. If an anchor opens the wrong client, use the "Filter email clients" box in the Previews header, and note the new anchor in `new_anchors`.
 
-For each client, wait until the top is drawn, then take a screenshot. Then scroll in steps: about 7 ticks on a desktop client, and about 5 ticks on a mobile client. After each step, wait as the browser facts say. Keep the images that together show the whole email.
+A client that is only in `known_limits`: open it, scroll to the named area, take one screenshot, and go on. Report it in `known_limits_seen`, not in `findings`, unless you see a new problem there.
+
+For each other client, wait until the top is drawn, then take a screenshot. Then scroll in steps: about 7 ticks on a desktop client, and about 5 ticks on a mobile client. After each step, wait as the browser facts say. Keep the images that together show the whole email.
 
 Compare each client with `design/figma.png`. Look for layout breaks, cropped or missing images, wrong fonts or wrapping, misaligned stacking on mobile, and dark-mode problems. Skim the rest of the grid as thumbnails for big failures only.
 
@@ -107,6 +111,9 @@ Return only this JSON, nothing else:
   "variants": [
     {"group": "band", "id": "B", "client": "Gmail App Dark Android 15", "verdict": "ok", "observed": "Band text is dark green on yellow", "screenshot": "qa/v3/gmailapp-dark-band-B.jpg"}
   ],
+  "known_limits_seen": [
+    {"client": "Outlook 2021 dark", "area": "hero text", "observed": "Hero text is dark olive on the dark photo, as before", "screenshot": "qa/v2/outlook2021-dark-hero.jpg"}
+  ],
   "new_anchors": {},
   "blocked_tools": [],
   "timing": {"find_test": "40s", "wait_for_previews": "2m", "clients": "4m", "save": "5s"},
@@ -114,4 +121,4 @@ Return only this JSON, nothing else:
 }
 ```
 
-Leave `plan_checks` and `variants` empty in round 1. Report what you saw. Do not sort findings into "our email" and "account side": the caller does that with `library/known-noise.md`.
+Leave `plan_checks` and `variants` empty in round 1. With `checklist` false, set `alerts`, `compliance` and `preview_text_seen` to null. Report what you saw. Do not sort findings into "our email" and "account side": the caller does that with `library/known-noise.md`.

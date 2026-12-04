@@ -51,7 +51,7 @@ import { summarize } from "./lib/design.mjs";
 import { CLIENT_BEHAVIOR, KINDS, addLessons, loadLessons, matchClientBehavior, matchLessons } from "./lib/lessons.mjs";
 import { checkPlanItems, checkPlanResults, lessonEntries, openProblems, pendingPlan } from "./lib/plans.mjs";
 import { resolveVariants, summarizeVariants } from "./lib/variants.mjs";
-import { changeSinceTest, kindOf, missingInfo, realValueProblem, replaceValue } from "./lib/missing-info.mjs";
+import { DEMO_LINK_BASE, changeSinceTest, kindOf, missingInfo, realValueProblem, replaceValue } from "./lib/missing-info.mjs";
 
 const server = new McpServer({ name: "email-build", version: VERSION });
 const tool = registerTools(server);
@@ -167,7 +167,7 @@ tool("mark_setup_done", "Record that first-run setup finished on this computer."
 
 // ---------- clients ----------
 
-tool("list_clients", "List the clients in the workspace with their Figma files, Litmus folder address and email count.", {}, async () => {
+tool("list_clients", "List the clients in the workspace with their Figma files, Litmus folder address, email count, and whether the client is a test client (demo values, no handoff).", {}, async () => {
   const { ws, config } = await requireWorkspace();
   const clients = [];
   for (const slug of await listClientSlugs(ws)) {
@@ -177,6 +177,7 @@ tool("list_clients", "List the clients in the workspace with their Figma files, 
       name: c.name,
       figma_files: c.figma?.files || [],
       litmus_address: c.litmus?.address || null,
+      test_client: !!c.testClient,
       client_klaviyo: c.clientKlaviyo ? { account_name: c.clientKlaviyo.accountName, public_key: c.clientKlaviyo.publicKey } : null,
       emails: (await findEmails(path.join(ws, "clients", slug))).length,
     });
@@ -206,9 +207,10 @@ tool(
     folder: z.string().optional().describe("Folder name; defaults to a slug of the name"),
     figma_file_urls: z.array(z.string()).optional().describe("Figma file URLs this client's designs live in"),
     litmus_address: z.string().optional().describe("Optional: the Litmus folder test address for this client (name+code@litmusemail.com)"),
+    test_client: z.boolean().optional().describe("true: a test client for trying EmailQA. Missing links and details get demo values with no question, and there is no handoff."),
     notes: z.string().optional(),
   },
-  async ({ name, folder, figma_file_urls, litmus_address, notes }) => {
+  async ({ name, folder, figma_file_urls, litmus_address, test_client, notes }) => {
     const { ws } = await requireWorkspace();
     const slug = checkClientSlug(folder || slugify(name));
     const dir = path.join(ws, "clients", slug);
@@ -221,6 +223,7 @@ tool(
       created: now(),
       figma: { files: figmaFileEntries(figma_file_urls || []) },
       litmus: { address: checkLitmusAddress(litmus_address) },
+      ...(test_client && { testClient: true }),
       notes: notes || "",
     };
     for (const sub of ["brand", "emails", ".cache"]) await mkdir(path.join(dir, sub), { recursive: true });
@@ -231,16 +234,17 @@ tool(
 
 tool(
   "update_client",
-  "Change a client's settings: name, Figma files, Litmus folder address, notes.",
+  "Change a client's settings: name, Figma files, Litmus folder address, test client, notes.",
   {
     client: clientArg,
     name: z.string().optional(),
     add_figma_file_urls: z.array(z.string()).optional(),
     remove_figma_file_keys: z.array(z.string()).optional(),
     litmus_address: z.string().nullable().optional().describe("null or empty clears it"),
+    test_client: z.boolean().optional().describe("true: a test client (demo values, no handoff). false: a real client."),
     notes: z.string().optional(),
   },
-  async ({ client, name, add_figma_file_urls, remove_figma_file_keys, litmus_address, notes }) => {
+  async ({ client, name, add_figma_file_urls, remove_figma_file_keys, litmus_address, test_client, notes }) => {
     const c = await requireClient(client);
     const config = c.config;
     if (name) config.name = name;
@@ -253,6 +257,8 @@ tool(
     }
     if (remove_figma_file_keys?.length) config.figma.files = config.figma.files.filter((f) => !remove_figma_file_keys.includes(f.fileKey));
     if (litmus_address !== undefined) config.litmus = { address: checkLitmusAddress(litmus_address) };
+    if (test_client === true) config.testClient = true;
+    if (test_client === false) delete config.testClient;
     config.updated = now();
     await writeClient(c.dir, config);
     return { client, config };
@@ -366,7 +372,8 @@ tool(
       }
     }
     const recordFile = path.join(dir, "email.json");
-    if (existsSync(recordFile)) return { created: false, email: rel, folder: dir, record: await readJson(recordFile) };
+    const demo = c.config.testClient ? { test_client: true, demo_link_base: DEMO_LINK_BASE } : {};
+    if (existsSync(recordFile)) return { created: false, email: rel, folder: dir, ...demo, record: await readJson(recordFile) };
     for (const sub of ["design", "images", "build", "qa"]) await mkdir(path.join(dir, sub), { recursive: true });
     const fileUrl = figma_url || c.config.figma?.files?.[0]?.url || null;
     const record = {
@@ -382,7 +389,7 @@ tool(
       history: [{ at: now(), note: "Email created" }],
     };
     await writeJson(recordFile, record);
-    return { created: true, email: rel, folder: dir, record };
+    return { created: true, email: rel, folder: dir, ...demo, record };
   }
 );
 
@@ -653,7 +660,10 @@ tool(
         if (replaced.some((r) => r.test_value === t.value)) continue;
         const kind = kindOf(t.value);
         const real = a.real.trim();
-        const problem = realValueProblem(kind, real);
+        const problem =
+          !c.config.testClient && real.startsWith(DEMO_LINK_BASE)
+            ? "Demo links are for test clients only. Keep the test link until the user gives the real link."
+            : realValueProblem(kind, real);
         if (problem) {
           skipped.push({ label: t.label, reason: problem });
           continue;
@@ -1259,9 +1269,11 @@ tool(
       emails: rows,
       ...(missing.length && {
         missing_info: missing,
-        missing_info_note: "Ask the user once for all of these, in one numbered list. Text values first: after a Litmus test, a text change needs one new round. Links can come any time before the handoff. Then call set_test_values with asked: true for each email, and replace_test_values with the answers.",
+        missing_info_note: c.config.testClient
+          ? `${c.config.name} is a test client: do not ask. Call replace_test_values with demo values (links: ${DEMO_LINK_BASE}<what>), then check_emails again.`
+          : "Ask the user once for all of these, in one question card at the top of the build report, text values first. Offer \"Keep the test links for now\": links never stop the Litmus test, and they can come any time before the handoff. A text change after a Litmus test needs one new round. Then call set_test_values with asked: true for each email, and replace_test_values with the answers.",
       }),
-      note: "passed means no MJML errors and no failed pre-check. Images stay local until host_images runs, so \"Every image URL is absolute https\" fails until then. The overview shows 600px and 375px; each email's compare link adds the dark frames.",
+      note: "passed means no MJML errors and no failed pre-check. The build phase hosts the images with host_images, so \"Every image URL is absolute https\" must pass: if it fails, call host_images for that email. The overview shows 600px and 375px; each email's compare link adds the dark frames.",
     };
   }
 );
@@ -1357,6 +1369,9 @@ tool(
   },
   async ({ client, email, reupload_all }) => {
     const e = await requireEmail(client, email);
+    if (e.config.testClient) {
+      throw new Error(`${e.config.name} is a test client, so it has no handoff. To hand off its emails, make it a real client first: update_client with test_client: false, then give the real links and test again.`);
+    }
     const { record } = e;
     let html;
     try {

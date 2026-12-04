@@ -7,6 +7,16 @@ description: Start EmailQA. If needed, it runs the first-run setup on this compu
 
 The folder Claude is opened in is the EmailQA workspace. Client projects go in it, one folder per client under `clients/`. EmailQA runs on macOS and Windows. Never ask for or print API keys or passwords, and never ask the user to paste a key into the chat.
 
+An email goes through five phases:
+
+1. Build: one agent per email reads the design, uploads the images to the Klaviyo TEST account, and writes the MJML with the CDN links (build-email skill).
+2. Build test: the same agent compiles, pre-checks and previews the email locally.
+3. Missing information: one question card for the batch. A test client gets demo values.
+4. Litmus test: publish, send, two reviewer agents per email, plan, one fixer agent per email (test-email skill).
+5. Handoff: the client's Klaviyo (handoff-email skill). A test client has no handoff.
+
+Phases 1 to 4 run in one go. The flow stops only for a login, a decision that only the user can make, or a missing text value.
+
 ## Report style
 
 Write every message to the user in ASD-STE100 Simplified Technical English. This includes results, summaries, questions and round reports. The user must understand each message on one read.
@@ -64,19 +74,21 @@ You need the client name and the Figma file URL.
 - If one Figma file is open in the bridge, use its URL. Take the client name from the user's message or from the file name, and say which name you used.
 - If no file is open, ask for both in one message. A Litmus folder test address is optional.
 
+If the user says that the client is for a test or a trial, pass `test_client: true` to `new_client`. Do not ask about it otherwise: a client is real by default. A test client gets demo links and details with no question, and it has no handoff.
+
 Call `new_client`. In one line, tell the user where the client folder is.
 
 Do not record the client's Klaviyo account now. The handoff-email skill records it at the first handoff.
 
 ### Existing client
 
-Call `list_emails` for the client. Show the emails in a short table: version, last test, and missing information (links and text).
+Call `list_emails` for the client. Show the emails in a short table: version, last test, and missing information (links and text). If `list_clients` shows `test_client: true`, say in one line that the client is a test client.
 
 ## 3. Continue
 
 Go on with what the user asked for. If the user only ran /emailqa:start:
 
-- If one or more frames are selected in Figma, build them with the build-email skill.
+- If one or more frames are selected in Figma, build them with the build-email skill. It goes on to the Litmus test (phase 4) by itself.
 - If no frame is selected, ask "What do you want to do?" with these options:
   - "Build a new email from Figma"
   - "Change or rebuild an email"

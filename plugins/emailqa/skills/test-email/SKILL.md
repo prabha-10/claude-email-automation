@@ -1,6 +1,6 @@
 ---
 name: test-email
-description: Publish emails from a client's folder to the agency's Klaviyo TEST account as [TEST] templates and send them to Litmus. Review the Litmus results against the Figma design. Find the cause of each problem and plan the fix. When the cause is not known, test several fixes side by side. Use when the user asks to test, QA, publish to Klaviyo, check in Litmus, or re-test an email after changes.
+description: Phase 4 of EmailQA. Publish emails from a client's folder to the agency's Klaviyo TEST account as [TEST] templates and send them to Litmus. The build phase already hosted the images. Review the Litmus results against the Figma design with two reviewer agents per email, find the cause of each problem, plan the fix, and apply the fixes with one fixer agent per email. When the cause is not known, test several fixes side by side. Use when the user asks to test, QA, publish to Klaviyo, check in Litmus, or re-test an email after changes. The build-email skill also goes on to it after the build.
 ---
 
 # Test emails in Klaviyo and Litmus
@@ -33,7 +33,12 @@ Rules:
 - Run the whole flow without stopping for questions. If the user must act (a login, the Figma bridge) or a tool refuses, stop. Otherwise, keep going.
 - A Litmus round is slow and costs credits, and a guess does not teach anything. Find the cause of a problem before you change the email. The plan step (step 8) makes you do this: `send_test_email` refuses a second round without a fix plan.
 - Each email gets 2 Litmus rounds. Round 1 finds every problem. Round 2 tests the fixes. After `resolve_variants`, one more round is allowed to make sure that the result works. `send_test_email` refuses more unless the user asks for another round.
-- Several emails: in steps 1 and 2, call `check_emails` once for all the emails, in place of `compile_email` and `precheck_email` for each email. Run the other steps up to step 5 for each email. Then start one `emailqa:litmus-reviewer` agent per email in the same message. The reviews then run at the same time.
+- Several emails: work on all the emails at the same time, and never wait for one email to finish a step before you start the next email.
+  - Steps 1 and 2: call `check_emails` once for all the emails, in place of `compile_email` and `precheck_email` for each email.
+  - Steps 3 to 5: one message with `upsert_template` for every email, then one message with `render_template` for every email, then one message with `send_test_email` for every email. These are fast tool calls, so they need no agents.
+  - Step 6: start every reviewer agent of every email in one message: two per email.
+  - Step 8: start the research agents for all unknown problems in one message. After `plan_fixes`, start one `emailqa:email-fixer` agent per email in one message.
+- Test client (`list_clients` shows `test_client: true`): fix only the problems that have a cause with a source. Report the other problems with their known limits, and do not ask before round 2.
 
 ## Missing information
 
@@ -46,8 +51,8 @@ Missing information is a value that the design does not give, for example a real
 
 Follow these rules, so that missing information never starts a loop of rounds:
 
-1. Ask once. If `asked_at` is empty, ask for all the values in one numbered list, text values first. Then call `set_test_values` with `asked: true` for each email.
-2. Do not wait for the answer. Keep going with the test values.
+1. Ask once. If `asked_at` is empty, ask for all the values with one AskUserQuestion card, before anything else in the message, text values first. Offer "Keep the test links for now (Recommended)" and "I will paste the real values". Then call `set_test_values` with `asked: true` for each email. A test client gets demo values (`https://www.google.com/?demo=<what>`) with no question. `replace_test_values` refuses demo links for a real client.
+2. Do not wait for link answers. Keep going with the test values. Wait only for text values before round 1, because a text change after a test costs one round.
 3. When the user answers, call `replace_test_values` once for all the emails. Then call `check_emails`.
 4. For link answers, do not call `upsert_template` or `send_test_email`. If `upsert_template` returns `not_published`, the tested version stays.
 5. For text answers after a test, collect every open answer first. Then ask the user for one extra round (`extra_round: true`). Never send a round for one answer.
@@ -64,13 +69,13 @@ Follow these rules, so that missing information never starts a loop of rounds:
 
 Check the Litmus sign-in once, first. Open `https://litmus.com/home` in a new Claude in Chrome tab. If a sign-in page shows, tell the user now, in one message, to sign in to Litmus in that Chrome profile. If the missing information has no `asked_at`, ask for it in the same message (see Missing information). Never press Sign in yourself, even on a filled-in form. Do steps 1 to 5 while you wait: the sends reach Litmus without the sign-in. Start the reviewers in step 6 only after the user says that they signed in and the home page shows. A reviewer that finds the sign-in page stops, so starting it earlier only costs time.
 
-`compile_email`, then `precheck_email`. Fix every failure except "Every image URL is absolute https" while images are still local (step 2 fixes that). Then `preview_email` and screenshot the compare page with the browser. There is one exception. If build-email built or changed this email in this session and checked its compare page, and nothing changed since, skip the screenshot. Hosting images changes no layout. It shows 600px, 375px and one dark frame each for Apple Mail, Gmail App Android and classic Outlook on Windows. Fix anything visible before you spend a Litmus round.
+`compile_email`, then `precheck_email`. Fix every failure. The build phase hosted the images, so "Every image URL is absolute https" must pass: if it fails, go to step 2. Then `preview_email` and screenshot the compare page with the browser. There is one exception. If build-email built or changed this email in this session and checked its compare page, and nothing changed since, skip the screenshot. It shows 600px, 375px and one dark frame each for Apple Mail, Gmail App Android and classic Outlook on Windows. Fix anything visible before you spend a Litmus round.
 
 The dark frames copy the colour change of each client. They are approximations, not renders. They do not show Outlook-only code (VML, mso blocks) or the Word layout engine. `precheck_email` warns about text that loses contrast in the Gmail and Outlook frames. Treat those warnings as problems to fix or to test as variants in round 1. Litmus stays the proof.
 
-## 2. Host the images
+## 2. Make sure that the images are hosted
 
-`host_images`. One call uploads every local image that `email.mjml` uses, including CSS and VML background images. It reuses files that are already uploaded, re-uploads files that changed, and rewrites the links in `email.mjml`. If it returns `not_hosted`, fix those files and call it again.
+The build phase uploaded the images and wrote the CDN links into `email.mjml`. Call `host_images` only when the pre-check names a local image, or after a fix changed or added an image. It uploads only new or changed files, including CSS and VML background images, reuses the others, and rewrites the links in `email.mjml`. If it returns `not_hosted`, fix those files and call it again.
 
 Then `compile_email` and `precheck_email` again. Everything must pass now. Warnings about test values and test variants are fine for a test send. If the build report listed a design colour for the designer, its contrast failure is also fine for a test send. Litmus then shows the same failure, and the user decides.
 
@@ -88,15 +93,27 @@ Then `compile_email` and `precheck_email` again. Everything must pass now. Warni
 
 ## 6. Review in Litmus
 
-Start the `emailqa:litmus-reviewer` agent. It runs on Sonnet in a fresh context, which is faster than doing the review here. Give it: `client`, `email`, `version`, the template name, the client's Litmus folder (if known), the send time, and the path of `design/figma.png`. From round 2 on, also give it the items of the last fix plan: for each item, the client apps to check, the `proof` line, and the variant ids. It saves screenshots into `qa/v<version>/` and returns what it saw as JSON.
+Start `emailqa:litmus-reviewer` agents. They run on Sonnet in a fresh context, which is faster than doing the review here. Give each agent: `client`, `email`, `version`, the template name, the client's Litmus folder (if known), the send time, the path of `design/figma.png`, its clients, and `checklist`. From round 2 on, also give it the items of the last fix plan that concern its clients: for each item, the client apps to check, the `proof` line, and the variant ids. Each agent saves screenshots into `qa/v<version>/` and returns what it saw as JSON.
 
-- The agent opens five clients by default. The plan or the pre-check can need more clients. Name them in the brief. After a "Dark mode," warning in the pre-check, add the dark clients it names: Outlook 2021 dark, Outlook 365 dark, Gmail App Android dark or Gmail App iOS dark. The agent file lists their anchors.
+Round 1: two agents per email, in the same message as the agents of the other emails. A review then takes about half the time.
+
+| Agent | Clients | `checklist` |
+|---|---|---|
+| A, desktop | Outlook 2021, Gmail (Chrome), and the Outlook dark clients that the pre-check names (Outlook 2021 dark, Outlook 365 dark) | true |
+| B, mobile | Apple Mail, iPhone (latest), Gmail App Android dark, and Gmail App iOS dark if the pre-check names it | false |
+
+From round 2 on: one agent per email, with only the clients of the plan items, and `checklist` false. If two agents would each open only one client, use one.
+
+- The pre-check or the plan can need more clients. Name them in the brief of the agent of that group. After a "Dark mode," warning in the pre-check, add the dark clients it names. The agent file lists their anchors.
+- Known limits: before round 1, call `find_lessons` for each "Dark mode," warning and each near-black photo warning. If the lessons show only failed fixes or ideas for that client and symptom, and no plan item tests a fix in this round, give it to the agent as `known_limits` (client and area). The agent then takes one screenshot of that area, not a full scroll.
 - Do not add browser rules, link forms or waits to the brief. The agent file holds the tested ones. Put a new browser fact in the agent file, so that every later review gets it.
 - The agent returns `timing` per stage and any `blocked_tools`. Use them in the round report.
 
 If the agent tool is not available, follow [litmus-review.md](litmus-review.md) yourself.
 
 ## 7. Record the round
+
+With two agents per email, join their JSON first: `alerts`, `compliance` and `preview_text_seen` come from agent A. `findings`, `plan_checks`, `variants` and `known_limits_seen` are the two lists together. Record each email as soon as both of its agents return.
 
 Sort the findings with the workspace's `library/known-noise.md` into three groups:
 
@@ -118,7 +135,7 @@ Show the user the report of the round as one short message, and keep going.
 
 ## 8. Diagnose, plan, fix
 
-If "Our email" has no open problem, the email is ready. If `missing_info` is still open, list it once (see Missing information). Then suggest the handoff-email skill.
+If "Our email" has no open problem, the email is ready. If `missing_info` is still open, list it once (see Missing information). Then suggest the handoff-email skill (phase 5). A test client has no handoff: report the email as done.
 
 If a problem is open, do not edit yet. For each open problem:
 
@@ -127,7 +144,8 @@ If a problem is open, do not edit yet. For each open problem:
 3. If they do not, search the web for the cause of that client app and symptom. With two or more unknown problems, start one general-purpose agent per problem on Sonnet in the same message. Tell each agent the client app, the symptom and what already failed. Tell it to search for at most 5 minutes. It returns the mechanism and two or three fixes that developers report, with a source URL for each. It also marks which claims a source states and which claims are guesses.
 4. Decide the shape of the fix. If the cause has a source and one fix follows from it, plan one fix. If the cause is not known, or two or more fixes are possible, test them as variants (see below). For white specks on the near-black areas of a photo in Outlook 2021, `lift_blacks` makes a copy of the photo with its darkest pixels raised. Use the copy as a variant next to the original.
 5. Call `plan_fixes`. For each problem, give the client apps, the cause, the source of the cause, the fix, and the `proof`: what the next round must show for the fix to count. The tool refuses a plan with no cause, no source or no proof, and refuses a fix that already failed.
-6. Make the changes. Do steps 1 to 7 again.
+6. Make the changes. One email: make them here. Several emails: start one `emailqa:email-fixer` agent per email, all in one message. Give each agent `client`, `email`, `version`, its plan items, and `plugin_root` (the folder two levels above this skill). If the same fix goes into several emails (for example the footer), say in each brief that the result must be the same as in the other emails.
+7. When the fixers return, call `check_emails` once for the emails that changed. Then do steps 3 to 7 again for those emails. An email that did not change gets no new round.
 
 If the cause stays unknown after the search and no fix is possible in code, do not send another round. Report the problem to the user with its screenshot, what was tried, and the options (for example text as an image, or a design change).
 

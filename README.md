@@ -2,7 +2,7 @@
 
 A Claude Code plugin that turns a Figma email design into a tested email, then hands it to the client's Klaviyo:
 
-**Figma frame → MJML → local checks and preview → Klaviyo `[TEST]` template → Litmus → review and fix → handoff to the client's Klaviyo**
+**Figma frame → images on the Klaviyo test account → MJML with CDN links → local checks and preview → missing information → Klaviyo `[TEST]` template → Litmus → review and fix → handoff to the client's Klaviyo**
 
 Built for one person managing many clients. Testing happens in your own **Klaviyo test account** and **Litmus account**. The client's Klaviyo needs no API key: Claude uploads the images and imports the final HTML through the Klaviyo website, in a Chrome where the client's account is logged in, with your OK for each change. Or a person does those steps by hand.
 
@@ -72,8 +72,8 @@ Rules
    Daily flow, one workspace folder with one folder per client
    - The folder I open Claude in is the workspace. /emailqa:start makes it one without asking, and client folders go inside it.
    - /emailqa:start  → first run: checks the install, installs the Figma server, guides the Figma bridge, checks the Klaviyo key, Litmus address and Litmus login in Chrome. Then it picks the client from my message, the open Figma file, or the only client, and asks only if it cannot tell.
-   - Select the email frame in Figma (or paste its link), then /emailqa:build-email. With several frames selected, one agent builds each email at the same time, and check_emails pre-checks them all in one call.
-   - /emailqa:test-email  → [TEST] template in my Klaviyo test account, test send to Litmus, review and fixes. At most 2 Litmus rounds per email, plus one confirm round after test variants are resolved. Before it changes the email, it finds the cause of each problem (lessons file, then the web), writes a fix plan, and tests several fixes side by side when the cause is not known. Every fix that was tried, also a failed one, goes into the workspace's library/lessons.md. A Sonnet agent does the Litmus review.
+   - Select the email frame in Figma (or paste its link), then /emailqa:build-email. One agent builds each email at the same time: it uploads the images to my Klaviyo test account first, writes the MJML with the CDN links, and checks it locally. check_emails then pre-checks them all in one call, Claude asks once for missing links (one question card), and goes on to the Litmus test by itself.
+   - /emailqa:test-email  → [TEST] template in my Klaviyo test account, test send to Litmus, review and fixes. At most 2 Litmus rounds per email, plus one confirm round after test variants are resolved. Before it changes the email, it finds the cause of each problem (lessons file, then the web), writes a fix plan, and tests several fixes side by side when the cause is not known. Every fix that was tried, also a failed one, goes into the workspace's library/lessons.md. Two Sonnet agents review each email in Litmus at the same time (desktop clients and mobile clients), and one fixer agent per email applies the fix plan.
    - /emailqa:handoff-email  → once approved: images and final template into the client's Klaviyo, after one question that covers the upload and the import
    Plain language works too: "start EmailQA", "build the selected frame", "test it in Litmus", "hand it off to the client".
 ```
@@ -169,12 +169,13 @@ Talk to Claude in plain language, or type the slash command. The plugin's skills
 | "Build the 3 selected frames" | build-email: one agent per email at the same time, then one pre-check and one overview page for all |
 | "Make the headline smaller" | build-email: edit, recompile, re-check |
 | "The shop link is https://…" | the real value goes into every email that has that test value |
-| "Test it in Litmus" / "re-test after the fixes" | test-email: host images, publish `[TEST]` template, send to Litmus, review |
+| "Test it in Litmus" / "re-test after the fixes" | test-email: publish `[TEST]` template, send to Litmus, two reviewers per email, fixer agents |
+| "This client is only for testing" | a test client: demo links and details with no question, and no handoff |
 | "It's approved, hand it off to the client" / pasting the client's image links | handoff-email: images and final template into the client's Klaviyo |
 
-Each email goes through: build → local preview → Litmus → fix → re-test → sign off → hand off to the client's Klaviyo. Several emails can go through the build and the Litmus review at the same time. A person then builds and sends the campaign in the client's Klaviyo.
+Each email goes through five phases: build (images uploaded first) → build test (local checks and preview) → missing information → Litmus test (review, fix, re-test) → hand off to the client's Klaviyo. Phases 1 to 4 run in one go. Several emails go through the build, the Litmus review and the fixes at the same time, with one agent per email (two per email for the review). A person then builds and sends the campaign in the client's Klaviyo.
 
-**Missing information.** A design can lack real links or an address. Claude then records fake test values for each email. Until you replace them, the pre-check warns. Claude asks for all of them once, in one list. After the Litmus test, a real link can replace a test link with no new round, because the handoff proves that only link addresses changed. If a text value (an address, a code) comes after the test, it costs one round. So Claude asks for text values first.
+**Missing information.** A design can lack real links or an address. Claude then records fake test values for each email. Until you replace them, the pre-check warns. Claude asks for all of them once, in one question card at the top of the build report. Open links never stop the Litmus test. A test client gets demo values with no question. A real client never gets demo links: the tool refuses them. After the Litmus test, a real link can replace a test link with no new round, because the handoff proves that only link addresses changed. If a text value (an address, a code) comes after the test, it costs one round. So Claude asks for text values first.
 
 **Report style.** Every result and summary follows ASD-STE100 Simplified Technical English: the result first, then the steps for you, then the missing information, then the details.
 
