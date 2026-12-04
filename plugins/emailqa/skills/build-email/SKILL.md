@@ -1,23 +1,24 @@
 ---
 name: build-email
-description: Build emails from Figma frames into MJML and compiled HTML inside a client's folder in the EmailQA workspace. The images go to the Klaviyo TEST account first, so the MJML uses the CDN links from the start. Several frames build at the same time, one agent per email. Check each email locally with pre-checks and a 600px, 375px and dark-mode preview, ask once for the missing information, then go on to the Litmus test. Triggers: the user selects one or more Figma frames or pastes frame links and asks to build, convert or code emails. Another trigger is a request for layout, copy or style changes to an email.
+description: Build emails from Figma frames into MJML and compiled HTML inside a client's folder in the EmailQA workspace. It first asks for the client (existing or new). The images go from Figma to the Klaviyo TEST account first, so the MJML and HTML use the CDN links from the start. Several frames build at the same time, one agent per email. Each email is tested locally with pre-checks and a 600px, 375px and dark-mode preview. The build ends with one set of questions, then it stops: the Litmus test starts only after the answers. Triggers: the user selects one or more Figma frames or pastes frame links and asks to build, convert or code emails. Another trigger is a request for layout, copy or style changes to an email.
 ---
 
 # Build an email from Figma
 
-One client at a time. Steps 1 to 7 build one email. For two or more frames, see "Several emails" at the end. Every EmailQA tool takes `client` (folder name) and `email` (a path such as `spring-sale` or `black-friday/teaser`). If there is no workspace or client yet, use the start skill first.
+One client at a time. Steps 0 to 7 build one email. For two or more frames, see "Several emails" at the end. Every EmailQA tool takes `client` (folder name) and `email` (a path such as `spring-sale` or `black-friday/teaser`). If there is no workspace or client yet, use the start skill first.
 
 ## The phases
 
 | Phase | Steps | Who | Waits for the user |
 |---|---|---|---|
-| 1. Build | Read the design, export the images, upload them to the Klaviyo TEST account, write the MJML with the CDN links | One `emailqa:email-builder` agent per email, all at the same time | No |
-| 2. Build test | Compile, pre-check and local preview at 600px, 375px and dark. Every check passes, also "Every image URL is absolute https". | The same agent | No |
-| 3. Missing information | One question card for the batch | This session | Only for text values |
-| 4. Litmus test | Publish, send, review, plan, fix | test-email skill | Only for decisions |
+| 0. Client | Existing client (which folder) or new client (which name) | This session | Yes, always |
+| 1. Build | Images first: export them from Figma and upload them to the Klaviyo TEST account. Then write the MJML and HTML with the CDN links. | One `emailqa:email-builder` agent per email, all at the same time | No |
+| 2. Build test | Local test in the browser: compile, pre-check, and preview at 600px, 375px and dark. Fix until every check passes, also "Every image URL is absolute https". | The same agent | No |
+| 3. Questions | One set of questions for the batch: missing information, the doubts of the build (guesses, choices, designer questions), and "Start Litmus round 1?" | This session | Yes. Stop here. |
+| 4. Litmus test | test-email skill, only after the answers. Every round needs a yes. | test-email skill | Yes, before every round |
 | 5. Handoff | The client's Klaviyo | handoff-email skill | One approval. A test client has no handoff. |
 
-After phase 3, go on to phase 4 in the same turn. Stop after phase 3 only if the user asked for a build only, or asked for changes first.
+The build phase ends after phase 3. Stop there and wait for the answers. Never start the Litmus test in the same turn as the build.
 
 Read [mjml-rules.md](mjml-rules.md) before you write any MJML. If the workspace has `library/lessons.md` (team lessons), read it too. `library/mjml-starter.mjml` is a good starting point.
 
@@ -25,7 +26,7 @@ Before you style colours, logos or dark areas, read [library/client-behavior.md]
 
 Never change the Figma file. Never invent copy: take it from the design. Never use shell commands for files: use `import_file`, `image_info`, `convert_image`, `crop_image` and `remove_unused_images`, and edit `email.mjml` with the Edit or Write tool.
 
-Work from start to finish without questions. Ask only in the cases that step 1 names. Say any guess in one line in the report. Missing information (a real link, an address or a code that the design does not give) does not stop the build. Use a test value (or a demo value for a test client), and ask for all the missing values once, in phase 3.
+Ask at three points only: the client (step 0), the cases that step 1 names, and the questions at the end of the build (step 7). Between them, work without questions: make a sensible guess, keep building, and put the guess into the step 7 questions. Missing information (a real link, an address or a code that the design does not give) does not stop the build. Use a test value (or a demo value for a test client), and ask for all the missing values once, in step 7.
 
 ## Report style
 
@@ -48,6 +49,15 @@ Rules:
 - Give each number with its unit, for example 44px, 10 s or 1.2 MB.
 - Quote a tool error as it is. Do not shorten it.
 
+## 0. Ask for the client
+
+Ask first, every time, also when only one client exists or the open Figma file belongs to a client. Skip the question only when the user's message for this build names the client, or when the start skill asked it for this same request.
+
+1. Call `list_clients`, `figma_list_open_files`, and `check_figma_file` for the clients whose Figma files list the open file.
+2. Ask with one AskUserQuestion card: "Which client is this build for?" The options are up to 3 existing clients, then "New client". Put the client of the open Figma file first, with "(Recommended)". In each option's description, give the folder `clients/<client>` and the number of emails.
+3. Existing client: use that folder. If the open Figma file is not in its `figma_files`, ask in the same card whether to add the file with `update_client`.
+4. New client: ask for the name in the chat, and in the same message ask: "Is this a real client or a test client?" A test client gets demo values and has no handoff. Then call `new_client` with the name, the open Figma file URL, and `test_client` if the user said test.
+
 ## 1. Find the frame, in the right client's file
 
 - `figma_get_status` with `probe: true`. If it is not connected, use the Figma part of the start skill's setup.
@@ -63,7 +73,9 @@ Call `new_email` with the client, a short human name, an optional `group` and `f
 
 If `new_email` returns `test_client: true`, the client is a test client. Note `demo_link_base` for step 5.
 
-## 3. Read the design
+## 3. Read the design, images first
+
+The first goal is the images: as soon as the outline gives the image nodes, export them and upload them (step 4). Work out the layout details after the upload.
 
 - `figma_capture_screenshot` of the frame at scale 1. Claude Code saves the image to a file and shows its path. Copy it with `import_file` to `design/figma.png`. This is the reference for every later comparison. If no path is available, ask the user to export the frame as PNG to Downloads, and import that file.
 - The Figma bridge caps every capture at 1568px on the longest side. A frame taller than 1568px therefore comes back below scale 1, and the result gives the real `scale`. Take sizes and positions from the outline, not from the image. If you must measure on the image (text converted to outlines), divide by that scale. For one detail at full size, capture its section node, which is shorter.
@@ -113,16 +125,16 @@ Missing information, test client: use demo values, and do not record them. A dem
 - Spacer cells: do not put `&nbsp;` in a cell with `line-height:0` or `font-size:0` (for example between social icons). Classic Outlook draws it as a white block. Use `padding-left` on the next cell.
 - `update_email_record` with a note such as "Built from Figma node 1:4909, fonts guessed: …".
 
-## 7. Report, missing information, and the next phase
+## 7. Build report and questions (phase 3), then stop
 
 1. Report in a few lines: what you built, the fonts, anything you simplified from the design (and why), and the pre-check result. Give the `preview_email` link with `open: true`, so that the user can look too.
-2. Missing information (phase 3). A test client has none: skip this. For a real client with open test values, ask with one AskUserQuestion card, as the first thing after the result line. Do not put it at the end of a long report. Name each open value with its test value in the question, text values first. The card has these options:
-   - "Keep the test links for now (Recommended)": the test goes on with the test links. The user gives the real links any time before the handoff, with no new Litmus round.
-   - "I will paste the real values": the user writes the values in the "Other" box or in the chat. Then call `replace_test_values`.
-   - Do not offer demo links to a real client: `replace_test_values` refuses them, so that a demo link never reaches the client's email.
-   - Then call `set_test_values` with `asked: true`. The test-email skill then does not ask again.
-3. Open links never stop phase 4. An open text value stops phase 4 until the user answers, because a text change after a Litmus test costs one round.
-4. Go on to the test-email skill (phase 4) in the same turn, unless the user asked for a build only or asked for changes. For each requested change, edit `email.mjml`, run `compile_email`, `precheck_email` and the preview again, and tell the user to refresh.
+2. Collect the questions. Each question asks for one value or one decision, and says the value or choice that the build uses now:
+   - Missing information (real client only): one question per open test value, text values first. Offer "Keep the test link for now": links never cost a Litmus round, and the user can give them any time before the handoff. Do not offer demo links to a real client: `replace_test_values` refuses them. A test client has no missing information.
+   - Doubts of the build: each guess (a font, a size, a colour), each choice between two layouts, each simplification that changes the look, and each designer question (for example a design colour that fails the contrast check).
+   - Last question: "Start Litmus round 1 for <email>?"
+3. Ask them in one message: the report with every question as a numbered list, then one AskUserQuestion card with at most 4 of them. The card holds the decisions with clear options, and its last question is "Start Litmus round 1?". Each card question names the email and the value, because the user can see only the card while it is open.
+4. Call `set_test_values` with `asked: true`. Then stop and wait. Do not call the test-email skill, `upsert_template` or `send_test_email` in this turn.
+5. When the user answers: put real values in with `replace_test_values`, make the requested changes (edit `email.mjml`, `compile_email`, `precheck_email`, preview), and report what changed. If the user said yes to round 1, go on to the test-email skill. If not, ask again only about what is still open.
 
 If you learned something that helps every future email (not just this client), suggest adding it to `library/lessons.md`.
 
@@ -133,13 +145,13 @@ If the user selects or links two or more frames, build the emails at the same ti
 1. Do step 1 once: the status, the client's file and the pin. Note the node ID, name and width of each frame.
 2. Call `new_email` for each frame here, in this session, so that two emails never get the same folder. If the frames belong to one campaign, give them the same `group`.
 3. Open the browser pane first: `navigate` to the workspace's `workspace.json` as a `file://` URL. The pane refuses `about:blank`. An agent cannot open its own tab while the pane is closed.
-4. Start one `emailqa:email-builder` agent per email, all in the same message. Give each agent `client`, `email`, `file_key`, `node_id`, the frame name and width, and `plugin_root`. `plugin_root` is the folder two levels above this skill. For a test client, also give `test_client: true` and `demo_link_base` from `new_email`. Also give the notes from the user that apply to that email. Do not give the agents a tool list: the agent file names the tools to load.
+4. Step 0 comes first: ask for the client before you call `new_email`. Then start one `emailqa:email-builder` agent per email, all in the same message. Give each agent `client`, `email`, `file_key`, `node_id`, the frame name and width, and `plugin_root`. `plugin_root` is the folder two levels above this skill. For a test client, also give `test_client: true` and `demo_link_base` from `new_email`. Also give the notes from the user that apply to that email. Do not give the agents a tool list: the agent file names the tools to load.
 5. Start at most 5 agents in one message. The Figma plugin runs one script at a time, so more agents wait for each other. When the first agents return, start the next ones.
 6. When all agents return, call `check_emails` with the list of emails and `open: true`. It compiles and pre-checks every email in one call. It also opens the `overview` page, which shows every email at 600px and 375px with a link to each compare page. Every email must pass "Every image URL is absolute https". If one does not, call `host_images` for it.
 7. Make the batch the same: if two agents made different choices for the same thing (a footer, a link, an icon size, spacer cells), change them to one choice before the test. Then call `check_emails` once again.
 8. Report in one table: the email, the pre-check result, the guesses, the questions for the designer and what is still wrong. Then give the `overview` link.
-9. Missing information (phase 3): use the `missing_info` list from `check_emails`. It has each value once for all the emails. Ask with one question card as in step 7, or use demo values for a test client. Then call `set_test_values` with `asked: true` for each email.
-10. Go on to the test-email skill with all the emails, in the same turn (phase 4), unless the user asked for a build only.
+9. Questions (phase 3), as in step 7, once for the whole batch: the `missing_info` list from `check_emails` (each value once for all the emails), the `questions` of every agent, the designer questions, and last "Start Litmus round 1 for these N emails?". Give each question the emails it is about. Then call `set_test_values` with `asked: true` for each email.
+10. Stop and wait for the answers. When they come, apply them to every email that they are about (one `email-fixer` agent per email if several emails need edits), call `check_emails` once, and go on to the test-email skill only after a yes to round 1.
 
 For a change to every email, for example a new footer, edit each `email.mjml`. Then call `check_emails` once, not the three tools per email.
 

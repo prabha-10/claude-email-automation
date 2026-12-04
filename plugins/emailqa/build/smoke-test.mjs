@@ -748,7 +748,7 @@ check(
   rec.litmusSends = [{ version: 1, sha: "s1" }, { version: 2, sha: "s2" }];
   rec.tests = [{ at: "2026-01-01T00:00:00Z", version: 1, open: [] }, { at: "2026-01-02T00:00:00Z", version: 2, open: [] }];
   writeFileSync(recordFile, JSON.stringify(rec));
-  const send = (extra) => k.call("send_test_email", { client: "acme-outdoors", email: "spring-campaign/spring-teaser", ...extra });
+  const send = (extra) => k.call("send_test_email", { client: "acme-outdoors", email: "spring-campaign/spring-teaser", user_approved: true, ...extra });
   r = await send({});
   check(r.isError && /Nothing changed since the last Litmus send/.test(r.text), "send_test_email refuses an unchanged template", r.text);
   rec.klaviyo.publishedSha = "s3";
@@ -767,7 +767,7 @@ check(
   const variantsMjml = readFileSync(path.join(pDir, "email.mjml"), "utf8");
   const plain = variantsMjml.replace(/<!-- \/?variant[\s\S]*?-->/g, "");
   const setRecord = (extra) => writeFileSync(recordFile, JSON.stringify({ ...base, plans: [], variantResolution: undefined, klaviyo: { templateId: "T9", publishedSha: "p2" }, version: 2, ...extra }));
-  const send = (extra) => k.call("send_test_email", { client: "acme-outdoors", email: E, ...extra });
+  const send = (extra) => k.call("send_test_email", { client: "acme-outdoors", email: E, user_approved: true, ...extra });
   const T1 = "2026-02-01T00:00:00Z";
   const T2 = "2026-02-02T00:00:00Z";
   const plan = { at: T2, version: 1, items: [{ problem: "Gmail App Dark: band", clients: ["Gmail"], cause: "c".repeat(20), source: "x".repeat(8), fix: "fix fix fix", proof: "p".repeat(15), variant_group: "band", variants: ["A: control", "B: image"] }] };
@@ -784,6 +784,8 @@ check(
   setRecord({ litmusSends: [{ version: 1, sha: "p1" }], tests: [{ at: T1, version: 1, open: [] }] });
   r = await send({});
   check(r.isError && /No Klaviyo key set/.test(r.text), "send_test_email: no open problem needs no plan", r.text);
+  r = await send({ user_approved: false });
+  check(r.isError && /needs the user's yes first/.test(r.text), "send_test_email: every round needs the user's yes", r.text);
   setRecord({ litmusSends: [{ version: 1, sha: "p1" }], tests: [{ at: T1, version: 1, open: ["a problem"] }], plans: [plan] });
   writeFileSync(path.join(pDir, "email.mjml"), plain);
   r = await send({});

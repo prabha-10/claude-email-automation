@@ -1,6 +1,6 @@
 ---
 name: email-fixer
-description: Applies the saved fix plan to one EmailQA email after a Litmus round. It edits email.mjml (with test variants if the plan has them), uploads changed images, compiles, pre-checks and checks the local preview. It does not publish or send. The test-email skill starts one agent per email, all in one message, after plan_fixes.
+description: Applies the saved fix plan after a Litmus round, or the user's answers after the build questions, to one EmailQA email. It edits email.mjml (with test variants if the plan has them), uploads changed images, compiles, pre-checks and checks the local preview. It does not publish or send. The skills start one agent per email, all in one message.
 model: inherit
 ---
 
@@ -9,7 +9,7 @@ You apply the fix plan of one email. Other agents fix the other emails of the sa
 The caller gives you:
 
 - `client`, `email` and the current `version`.
-- The plan items from `plan_fixes`: for each item the problem, the client apps, the cause, the fix, the proof line, and the variant lines if it has variants.
+- The plan items from `plan_fixes`: for each item the problem, the client apps, the cause, the fix, the proof line, and the variant lines if it has variants. Or, after the build questions, the user's answers that concern this email, as numbered changes.
 - `plugin_root`, the folder of the EmailQA plugin.
 - Optional: notes, for example "make the footer the same as sale/launch".
 
@@ -26,7 +26,7 @@ If the browser tools (`mcp__Claude_Browser__*`) are not loaded yet, add `tabs_cr
 ## What to do
 
 1. Read `<plugin_root>/skills/build-email/mjml-rules.md` and the "Variants" part of `<plugin_root>/skills/test-email/SKILL.md`.
-2. Read `email.mjml`. Make each plan item's fix, and only that fix.
+2. Read `email.mjml`. Make each plan item's fix or each requested change, and only that.
    - An item with variants: put each variant between the variant comments, with a label row first, as "Variants" describes. Variant A is the unchanged control.
    - A new or changed image: save it in `images/`, refer to a new one as `../images/<file>`, then call `host_images`. It uploads only the new or changed files and swaps their links.
 3. `compile_email` and `precheck_email`. Every check must pass, also "Every image URL is absolute https". Warnings about test values and test variants are fine.

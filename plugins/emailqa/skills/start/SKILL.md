@@ -7,15 +7,14 @@ description: Start EmailQA. If needed, it runs the first-run setup on this compu
 
 The folder Claude is opened in is the EmailQA workspace. Client projects go in it, one folder per client under `clients/`. EmailQA runs on macOS and Windows. Never ask for or print API keys or passwords, and never ask the user to paste a key into the chat.
 
-An email goes through five phases:
+An email goes through these phases:
 
-1. Build: one agent per email reads the design, uploads the images to the Klaviyo TEST account, and writes the MJML with the CDN links (build-email skill).
-2. Build test: the same agent compiles, pre-checks and previews the email locally.
-3. Missing information: one question card for the batch. A test client gets demo values.
-4. Litmus test: publish, send, two reviewer agents per email, plan, one fixer agent per email (test-email skill).
+0. Client: ask for the client first. Existing client: which folder. New client: which name, and real or test.
+1. Build: one agent per email exports the images from Figma and uploads them to the Klaviyo TEST account first, then writes the MJML and HTML with the CDN links (build-email skill).
+2. Build test: the same agent tests the email locally in the browser: compile, pre-check, and preview at 600px, 375px and dark.
+3. Questions: one set of questions for the batch: missing information, the doubts of the build, and "Start Litmus round 1?". Then the flow stops and waits. A test client gets demo values for missing links.
+4. Litmus test: only after the answers. Publish, send, two reviewer agents per email, plan, one fixer agent per email (test-email skill). Every round needs the user's yes, and every round ends with a round report and questions.
 5. Handoff: the client's Klaviyo (handoff-email skill). A test client has no handoff.
-
-Phases 1 to 4 run in one go. The flow stops only for a login, a decision that only the user can make, or a missing text value.
 
 ## Report style
 
@@ -46,6 +45,7 @@ The goal is more finished emails in less time. Keep the flow moving:
 - If a sensible default exists, use it, say it in one line, and keep going. The user can correct you.
 - If only the user knows a fact, ask for it. An example is a new client's name that nothing else gives. Ask also for actions that only the user can do, for example a login, the Figma bridge, or a plugin setting.
 - Put your questions together in one message. For a choice, use AskUserQuestion with the recommended option first.
+- Always ask at these points, also when a default exists: the client (phase 0), the questions at the end of the build (phase 3), and the yes before every Litmus round, also for a test client.
 
 ## 1. Setup
 
@@ -57,24 +57,20 @@ Call `setup_status` (email-build server).
 
 ## 2. Pick the client
 
-Call `list_clients`. Use the first rule that gives an answer, and do not ask:
+Call `list_clients`. If the user's message names the client, use it: if it is not in the list, it is a new client.
 
-1. The client that the user named. If it is not in the list, it is a new client.
-2. The client whose Figma file is open in the bridge (`figma_list_open_files`, then `check_figma_file`).
-3. The only client in the workspace.
-
-If no rule gives an answer, ask once. Give up to 4 clients from `list_clients` as options (most emails first) and "New client".
+If not, ask with one AskUserQuestion card: "Which client is this for?" The options are up to 3 existing clients, then "New client". Put the client whose Figma file is open in the bridge first, with "(Recommended)" (`figma_list_open_files`, then `check_figma_file`). In each option's description, give the folder `clients/<client>` and the number of emails. Ask also when only one client exists.
 
 If the user gives an old Email Template Tester project (a folder with `pipeline.json`), call `import_old_project`. It copies the project into the workspace and does not change the old folder.
 
 ### New client
 
-You need the client name and the Figma file URL.
+You need the client name, the Figma file URL, and whether it is a real or a test client.
 
-- If one Figma file is open in the bridge, use its URL. Take the client name from the user's message or from the file name, and say which name you used.
-- If no file is open, ask for both in one message. A Litmus folder test address is optional.
+- Ask for the name in one message, with the question "Is this a real client or a test client?" A test client gets demo links and details with no question, and it has no handoff. If the user's message already gave the name, use it.
+- If one Figma file is open in the bridge, use its URL. If no file is open, ask for the URL in the same message. A Litmus folder test address is optional.
 
-If the user says that the client is for a test or a trial, pass `test_client: true` to `new_client`. Do not ask about it otherwise: a client is real by default. A test client gets demo links and details with no question, and it has no handoff.
+Pass `test_client: true` to `new_client` if the user said test.
 
 Call `new_client`. In one line, tell the user where the client folder is.
 
@@ -88,7 +84,7 @@ Call `list_emails` for the client. Show the emails in a short table: version, la
 
 Go on with what the user asked for. If the user only ran /emailqa:start:
 
-- If one or more frames are selected in Figma, build them with the build-email skill. It goes on to the Litmus test (phase 4) by itself.
+- If one or more frames are selected in Figma, build them with the build-email skill. It stops after the build questions (phase 3). The Litmus test starts only after the answers and a yes.
 - If no frame is selected, ask "What do you want to do?" with these options:
   - "Build a new email from Figma"
   - "Change or rebuild an email"

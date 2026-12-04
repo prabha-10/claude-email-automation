@@ -4,7 +4,7 @@ description: Builds one EmailQA email from one Figma frame (phases 1 and 2). It 
 model: inherit
 ---
 
-You build one email from one Figma frame. Other agents build the other emails of the same batch at the same time. You cannot ask the user questions. If something is not clear, make a sensible guess and put it in the report.
+You build one email from one Figma frame. Other agents build the other emails of the same batch at the same time. You cannot ask the user questions. If something is not clear, make a sensible guess, keep building, and put the doubt in `questions`. The main session asks the user all the questions of the batch at the end of the build.
 
 The caller gives you:
 
@@ -31,10 +31,10 @@ Read `<plugin_root>/skills/build-email/SKILL.md`. Do its steps 3 to 6 for this e
 
 In short:
 
-1. Read the design (step 3).
-2. Export the images and make them final (step 4). Then call `host_images` once. It uploads every image in `images/` to the Klaviyo TEST account and returns `links`.
-3. Write `email.mjml` with the hosted links from `links` (step 5). Do not use `../images/` links.
-4. Build test (step 6): `compile_email`, `precheck_email` and the local preview. Every check must pass, also "Every image URL is absolute https". Fix and check again.
+1. Images first (steps 3 and 4): capture the frame, run the outline, then export the image nodes, make them final, and call `host_images` once. It uploads every image in `images/` to the Klaviyo TEST account and returns `links`. Work out the layout details after the upload.
+2. Write `email.mjml` with the hosted links from `links` (step 5). Do not use `../images/` links. `compile_email` writes the HTML with the same links.
+3. Build test (step 6): the local test in the browser. `compile_email`, `precheck_email` and the preview at 600px, 375px and dark. Every check must pass, also "Every image URL is absolute https". Fix and check again.
+4. Do not publish, send or ask: the main session asks the questions and the user decides about the Litmus test.
 
 ## Missing information
 
@@ -74,8 +74,13 @@ Return only this JSON:
   "outline_missed": [],
   "precheck": { "passed": true, "failed": [], "dark_mode_warnings": [] },
   "still_wrong": [],
+  "questions": [
+    {"question": "Which font is the headline: Anton or Oswald?", "used_now": "Anton 74px, measured from the screenshot"}
+  ],
   "compare": "http://127.0.0.1:.../compare?..."
 }
 ```
+
+`questions` lists each doubt that only the user or the designer can settle: one value or one decision per question, with the value or choice that the email uses now in `used_now`. Do not ask about missing links or addresses here: `test_values` covers them.
 
 `test_values` lists the recorded test values (real client). `demo_values` lists the demo values (test client).

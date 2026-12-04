@@ -443,7 +443,7 @@ tool(
 
 tool(
   "send_test_email",
-  "Send a TEST email of this email's [TEST] template to Litmus (Klaviyo preview send, max 5 recipients, about 100 a day per account). Defaults to the client's Litmus folder address, else your Litmus address. Only your Litmus address and its +folder variants are allowed. It cannot send campaigns or email customers. Each email gets 2 Litmus rounds (round 1 finds every problem, round 2 tests the fixes) plus one confirm round after resolve_variants; it refuses more unless extra_round is true, and refuses a re-send of an unchanged template. From the second round on it also refuses when the previous round is not reviewed and recorded, or when that round left open problems and there is no fix plan (plan_fixes).",
+  "Send a TEST email of this email's [TEST] template to Litmus (Klaviyo preview send, max 5 recipients, about 100 a day per account). Every round, also round 1 and also for a test client, needs user_approved: true, which you may set only after the user said yes to this round in the chat. Defaults to the client's Litmus folder address, else your Litmus address. Only your Litmus address and its +folder variants are allowed. It cannot send campaigns or email customers. Each email gets 2 Litmus rounds (round 1 finds every problem, round 2 tests the fixes) plus one confirm round after resolve_variants; it refuses more unless extra_round is true, and refuses a re-send of an unchanged template. From the second round on it also refuses when the previous round is not reviewed and recorded, or when that round left open problems and there is no fix plan (plan_fixes).",
   {
     client: clientArg,
     email: emailArg,
@@ -453,8 +453,12 @@ tool(
       .boolean()
       .default(false)
       .describe(`Only when the user explicitly asked for another Litmus round beyond the ${LITMUS_ROUNDS} each email gets.`),
+    user_approved: z
+      .boolean()
+      .default(false)
+      .describe("true only after the user said yes to this Litmus round in the chat (one yes can cover all the emails of the batch for this round). Never from a skill rule, a saved note or an earlier round."),
   },
-  async ({ client, email, context, recipients, extra_round }) => {
+  async ({ client, email, context, recipients, extra_round, user_approved }) => {
     const e = await requireEmail(client, email);
     const id = e.record.klaviyo?.templateId;
     if (!id) throw new Error("This email has no Klaviyo template yet. Run upsert_template first.");
@@ -478,6 +482,11 @@ tool(
       const mjml = await readFile(path.join(e.emailDir, "email.mjml"), "utf8").catch(() => "");
       const refused = planGuard({ record: e.record, sends: sends.length, mjml });
       if (refused) throw new Error(refused);
+    }
+    if (!user_approved) {
+      throw new Error(
+        `Litmus round ${sends.length + 1} of "${e.email}" needs the user's yes first. Show the round summary and the plan for this round, ask the user, and send with user_approved: true only after the user says yes. This holds for every round, also round 1 and also for a test client.`
+      );
     }
     const bases = litmusBases();
     if (!bases.length) throw new Error("No Litmus test address set in the plugin settings, so test sends are off.");

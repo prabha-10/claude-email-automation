@@ -1,6 +1,6 @@
 ---
 name: test-email
-description: Phase 4 of EmailQA. Publish emails from a client's folder to the agency's Klaviyo TEST account as [TEST] templates and send them to Litmus. The build phase already hosted the images. Review the Litmus results against the Figma design with two reviewer agents per email, find the cause of each problem, plan the fix, and apply the fixes with one fixer agent per email. When the cause is not known, test several fixes side by side. Use when the user asks to test, QA, publish to Klaviyo, check in Litmus, or re-test an email after changes. The build-email skill also goes on to it after the build.
+description: Phase 4 of EmailQA. Publish emails from a client's folder to the agency's Klaviyo TEST account as [TEST] templates and send them to Litmus. The build phase already hosted the images. Review the Litmus results against the Figma design with two reviewer agents per email, find the cause of each problem, plan the fix, and apply the fixes with one fixer agent per email. When the cause is not known, test several fixes side by side. Use when the user asks to test, QA, publish to Klaviyo, check in Litmus, or re-test an email after changes. The build-email skill goes on to it only after the user answered the build questions and said yes to round 1. Every Litmus round needs the user's yes.
 ---
 
 # Test emails in Klaviyo and Litmus
@@ -30,15 +30,16 @@ Rules:
 
 ## How to work
 
-- Run the whole flow without stopping for questions. If the user must act (a login, the Figma bridge) or a tool refuses, stop. Otherwise, keep going.
+- Every Litmus round needs the user's yes, also round 1, also for a test client. Ask before each send. `send_test_email` refuses without `user_approved: true`, and you may set it only after the user said yes to that round in the chat. A skill rule, a saved note or a yes to an earlier round is not a yes.
+- Inside a round, work without stopping: publish, send, review, record, find the causes and write the plan. Stop at the end of each round with the round report (see "Round report"), and wait for the answers and the yes to the next round. Stop earlier only if the user must act (a login, the Figma bridge) or a tool refuses.
 - A Litmus round is slow and costs credits, and a guess does not teach anything. Find the cause of a problem before you change the email. The plan step (step 8) makes you do this: `send_test_email` refuses a second round without a fix plan.
 - Each email gets 2 Litmus rounds. Round 1 finds every problem. Round 2 tests the fixes. After `resolve_variants`, one more round is allowed to make sure that the result works. `send_test_email` refuses more unless the user asks for another round.
 - Several emails: work on all the emails at the same time, and never wait for one email to finish a step before you start the next email.
   - Steps 1 and 2: call `check_emails` once for all the emails, in place of `compile_email` and `precheck_email` for each email.
-  - Steps 3 to 5: one message with `upsert_template` for every email, then one message with `render_template` for every email, then one message with `send_test_email` for every email. These are fast tool calls, so they need no agents.
+  - Steps 3 to 5: one message with `upsert_template` for every email, then one message with `render_template` for every email, then one message with `send_test_email` for every email that the user's yes covers. These are fast tool calls, so they need no agents.
   - Step 6: start every reviewer agent of every email in one message: two per email.
-  - Step 8: start the research agents for all unknown problems in one message. After `plan_fixes`, start one `emailqa:email-fixer` agent per email in one message.
-- Test client (`list_clients` shows `test_client: true`): fix only the problems that have a cause with a source. Report the other problems with their known limits, and do not ask before round 2.
+  - Step 8: start the research agents for all unknown problems in one message. After the user's yes to the next round, start one `emailqa:email-fixer` agent per email in one message.
+- Test client (`list_clients` shows `test_client: true`): the same rules. Demo values replace the missing information, but every round still needs a yes.
 
 ## Missing information
 
@@ -89,7 +90,9 @@ Then `compile_email` and `precheck_email` again. Everything must pass now. Warni
 
 ## 5. Send to Litmus
 
-`send_test_email` with the same sample context. If the client has a Litmus folder address, the email goes there. If not, it goes to the main Litmus address. The result gives `litmus_round` and `litmus_rounds_left`.
+Round 1: the build questions asked "Start Litmus round 1?". Send only the emails that the user's yes covers. Later rounds: the round report asked for the yes (see "Round report").
+
+`send_test_email` with the same sample context and `user_approved: true`. If the client has a Litmus folder address, the email goes there. If not, it goes to the main Litmus address. The result gives `litmus_round` and `litmus_rounds_left`.
 
 ## 6. Review in Litmus
 
@@ -131,7 +134,7 @@ Then `update_email_record` with `add_test`:
 
 If the last fix plan has items, `add_test` must also have `plan_results`. For each plan item, give the item number, `result` (worked, failed or inconclusive) and `evidence` (a screenshot path and what it shows). For an item with variants, add `variants` with the result of each variant. `update_email_record` refuses without them. It writes every result into `library/lessons.md`, so a failed fix is not tried again.
 
-Show the user the report of the round as one short message, and keep going.
+Do step 8 up to the plan for every email of the round. Then show the round report (see "Round report") and stop.
 
 ## 8. Diagnose, plan, fix
 
@@ -144,12 +147,29 @@ If a problem is open, do not edit yet. For each open problem:
 3. If they do not, search the web for the cause of that client app and symptom. With two or more unknown problems, start one general-purpose agent per problem on Sonnet in the same message. Tell each agent the client app, the symptom and what already failed. Tell it to search for at most 5 minutes. It returns the mechanism and two or three fixes that developers report, with a source URL for each. It also marks which claims a source states and which claims are guesses.
 4. Decide the shape of the fix. If the cause has a source and one fix follows from it, plan one fix. If the cause is not known, or two or more fixes are possible, test them as variants (see below). For white specks on the near-black areas of a photo in Outlook 2021, `lift_blacks` makes a copy of the photo with its darkest pixels raised. Use the copy as a variant next to the original.
 5. Call `plan_fixes`. For each problem, give the client apps, the cause, the source of the cause, the fix, and the `proof`: what the next round must show for the fix to count. The tool refuses a plan with no cause, no source or no proof, and refuses a fix that already failed.
-6. Make the changes. One email: make them here. Several emails: start one `emailqa:email-fixer` agent per email, all in one message. Give each agent `client`, `email`, `version`, its plan items, and `plugin_root` (the folder two levels above this skill). If the same fix goes into several emails (for example the footer), say in each brief that the result must be the same as in the other emails.
-7. When the fixers return, call `check_emails` once for the emails that changed. Then do steps 3 to 7 again for those emails. An email that did not change gets no new round.
+6. Show the round report with the plan, and stop. Make no change before the user's answers and yes.
+7. After the yes, make the changes, with the user's answers. One email: make them here. Several emails: start one `emailqa:email-fixer` agent per email, all in one message. Give each agent `client`, `email`, `version`, its plan items, and `plugin_root` (the folder two levels above this skill). If the same fix goes into several emails (for example the footer), say in each brief that the result must be the same as in the other emails.
+8. When the fixers return, call `check_emails` once for the emails that changed. Then do steps 3 to 7 again for those emails, with `user_approved: true` from this yes. An email that did not change gets no new round.
 
 If the cause stays unknown after the search and no fix is possible in code, do not send another round. Report the problem to the user with its screenshot, what was tried, and the options (for example text as an image, or a design change).
 
-If the user asks for a round beyond the limit, call `send_test_email` with `extra_round: true`. It still needs a plan.
+If the user asks for a round beyond the limit, call `send_test_email` with `extra_round: true` and `user_approved: true`. It still needs a plan.
+
+## Round report
+
+At the end of every round, send one report in ASD-STE100 style (see Report style), for all the emails of the round together. Then stop and wait.
+
+1. Result: one sentence, for example "Litmus round 1 is done for 4 emails, and 2 emails have open problems."
+2. Your action: what the user must do, for example "Answer the questions below."
+3. Questions, as a numbered list. One value or one decision per question, with the emails it is about:
+   - Each decision that only the user can make: a design change, a known limit to accept, a variant to keep, a missing text value.
+   - The last question: "Start Litmus round <N+1> for <emails> with the plan below?" If no email has a planned fix, ask instead whether the emails are ready for the handoff.
+   - Then ask the decisions with one AskUserQuestion card (at most 4 questions, the next-round question last). Each card question names the emails, because the user can see only the card while it is open.
+4. Details:
+   - One table for each email, or one table for the batch with an email column: client app, problem, cause and its source, planned fix, screenshot path.
+   - Account side and optional findings in one short list.
+   - Known limits: the client apps, what they show, and why no fix is planned.
+   - Rounds used and rounds left for each email, and the review time from the agents' `timing`.
 
 ## Variants
 
@@ -170,6 +190,6 @@ Variants test two to four fixes for one problem in one Litmus round. In `email.m
 - Use at most two groups and four variants per group in one round. The email gets long.
 - The plan lists the group and the variant lines, for example `variant_group: "band"` and `variants: ["A: control, unchanged", "B: band text as an image"]`. If the blocks are not in `email.mjml`, `send_test_email` refuses.
 
-After the review, record `plan_results`, then call `resolve_variants` with the variant that worked. It removes the other variants and the label rows. If none worked, keep the control and report the evidence to the user. Then run `compile_email`, `precheck_email`, `host_images`, `upsert_template` and `send_test_email`. This send is the extra round. A client gets only a version that was tested exactly as it is. `pack_images_for_client` refuses while test variants are still in `email.mjml`.
+After the review, record `plan_results`, then call `resolve_variants` with the variant that worked. It removes the other variants and the label rows. If none worked, keep the control and report the evidence to the user. Then run `compile_email`, `precheck_email`, `host_images` and `upsert_template`, ask for the yes in the round report, and only then `send_test_email` with `user_approved: true`. This send is the confirm round. A client gets only a version that was tested exactly as it is. `pack_images_for_client` refuses while test variants are still in `email.mjml`.
 
 If a result turned out to be account side and is not in `library/known-noise.md`, suggest adding it.
