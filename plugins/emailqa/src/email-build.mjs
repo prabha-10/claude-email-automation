@@ -38,6 +38,16 @@ import {
   updateMachine,
   within,
   writeClient,
+  DESIGN_PNG,
+  EMAIL_HTML,
+  LEGACY_HTML,
+  LITMUS_DIR,
+  LOCAL_IMAGE_RE,
+  TESTED_HTML,
+  WORK_DIR,
+  designFile,
+  emailHtmlFile,
+  hasLocalImage,
 } from "./lib/workspace.mjs";
 import { runSetupChecks } from "./lib/setup-checks.mjs";
 import { installFigmaRuntime, prepareBridgeManifest } from "./lib/figma-runtime.mjs";
@@ -147,7 +157,7 @@ tool(
 
 tool(
   "capture_litmus",
-  `Read one email's latest Litmus test, read only, with no browser for you to drive. It finds the newest Litmus email of this email's [TEST] template that is newer than the recorded tests (it waits up to wait_s for it to arrive), and saves the full-length screenshot of each client into qa/v<version>/<client>.png: one image shows the whole email in that client. With checklist true it also returns the checklist as text: Send Readiness, First Impressions (inbox preview), Compliance (address, unsubscribe, one-click), Accessibility and Links. A client that has no image after timeout_s is listed in not_rendered and does not delay the others. Default clients: ${DEFAULT_LITMUS_CLIENTS.join(", ")}. Takes about 30 to 60 s. If it returns blocked: litmus_login, call litmus_sign_in.`,
+  `Read one email's latest Litmus test, read only, with no browser for you to drive. It finds the newest Litmus email of this email's [TEST] template that is newer than the recorded tests (it waits up to wait_s for it to arrive), and saves the full-length screenshot of each client into litmus/<client>.png: one image shows the whole email in that client. litmus/ holds the latest round only: a capture for a new version first deletes the screenshots of the earlier round. With checklist true it also returns the checklist as text: Send Readiness, First Impressions (inbox preview), Compliance (address, unsubscribe, one-click), Accessibility and Links. A client that has no image after timeout_s is listed in not_rendered and does not delay the others. Default clients: ${DEFAULT_LITMUS_CLIENTS.join(", ")}. Takes about 30 to 60 s. If it returns blocked: litmus_login, call litmus_sign_in.`,
   {
     client: clientArg,
     email: emailArg,
@@ -169,7 +179,10 @@ tool(
     const ids = [...(e.record.tests || []), ...(e.record.litmusCaptures || [])]
       .filter((t) => (t.version ?? 0) < version)
       .map((t) => Number(t.litmus_email_id) || 0);
-    const outDir = path.join(e.emailDir, "qa", `v${version}`);
+    const outDir = path.join(e.emailDir, LITMUS_DIR);
+    // Keep only the latest round: screenshots of an earlier version are deleted before the new capture.
+    const lastCaptured = (e.record.litmusCaptures || []).at(-1)?.version;
+    if (lastCaptured !== undefined && lastCaptured !== version) await rm(outDir, { recursive: true, force: true });
     const list = clients?.length ? [...new Set(clients)] : DEFAULT_LITMUS_CLIENTS;
     const r = await runLitmusCapture({
       out: outDir,
@@ -208,13 +221,13 @@ tool(
       litmus_email_id: r.litmus_email_id,
       litmus_folder: r.litmus_folder,
       litmus_test_id: r.litmus_test_id,
-      design: "design/figma.png",
+      design: path.relative(e.emailDir, designFile(e.emailDir)).split(path.sep).join("/"),
       images: results.filter((x) => x.status === "ok").map((x) => ({ client: x.client, file: x.file })),
       not_rendered: r.not_rendered,
       failed: results.filter((x) => x.status === "error").map((x) => ({ client: x.client, detail: x.detail })),
       ...(r.checklist && { checklist: r.checklist }),
       timing: r.timing,
-      next: "Give the images, the checklist text and design/figma.png to the emailqa:litmus-reviewer agent. Drop the not_rendered clients for the rest of this batch.",
+      next: "Give the images, the checklist text and the design file to the emailqa:litmus-reviewer agent. Drop the not_rendered clients for the rest of this batch.",
     };
   }
 );
@@ -304,7 +317,7 @@ function checkLitmusAddress(addr) {
 
 tool(
   "new_client",
-  "Create a client folder in the workspace: client.json, brand/, emails/. One folder per client.",
+  "Create a client folder in the workspace: client.json and emails/. One folder per client.",
   {
     name: z.string().describe('Client or brand name, e.g. "Acme Outdoors"'),
     folder: z.string().optional().describe("Folder name; defaults to a slug of the name"),
@@ -329,7 +342,7 @@ tool(
       ...(test_client && { testClient: true }),
       notes: notes || "",
     };
-    for (const sub of ["brand", "emails", ".cache"]) await mkdir(path.join(dir, sub), { recursive: true });
+    for (const sub of ["emails", ".cache"]) await mkdir(path.join(dir, sub), { recursive: true });
     await writeClient(dir, config);
     return { created: true, client: slug, folder: dir, config };
   }
@@ -400,7 +413,7 @@ tool(
     const slug = checkClientSlug(slugify(name));
     const dir = path.join(ws, "clients", slug);
     if (!existsSync(path.join(dir, "client.json"))) {
-      for (const sub of ["brand", "emails", ".cache"]) await mkdir(path.join(dir, sub), { recursive: true });
+      for (const sub of ["emails", ".cache"]) await mkdir(path.join(dir, sub), { recursive: true });
       await writeClient(dir, {
         name,
         client: slug,
@@ -455,7 +468,7 @@ tool(
 
 tool(
   "new_email",
-  "Create the folder and record for one email: clients/<client>/emails/[<group>/]<name>/ with design/, images/, build/, qa/. Returns the existing record if it exists.",
+  "Create the folder and record for one email: clients/<client>/emails/[<group>/]<name>/ with images/. The build adds email.mjml, email.html and design.png. Returns the existing record if it exists.",
   {
     client: clientArg,
     name: z.string().describe('Human name, e.g. "Spring sale". The folder name is derived from it.'),
@@ -477,7 +490,7 @@ tool(
     const recordFile = path.join(dir, "email.json");
     const demo = c.config.testClient ? { test_client: true, demo_link_base: DEMO_LINK_BASE } : {};
     if (existsSync(recordFile)) return { created: false, email: rel, folder: dir, ...demo, record: await readJson(recordFile) };
-    for (const sub of ["design", "images", "build", "qa"]) await mkdir(path.join(dir, sub), { recursive: true });
+    for (const sub of ["images"]) await mkdir(path.join(dir, sub), { recursive: true });
     const fileUrl = figma_url || c.config.figma?.files?.[0]?.url || null;
     const record = {
       name,
@@ -520,6 +533,127 @@ tool("list_emails", "List a client's emails with version, Klaviyo template and l
   return { client, name: c.config.name, folder: c.dir, emails };
 });
 
+// ---------- tidy email folders ----------
+
+/** Every file below dir (relative paths), with the total size. Missing folder: none. */
+async function filesBelow(dir) {
+  const out = [];
+  let bytes = 0;
+  async function walk(d, rel) {
+    for (const ent of await readdir(d, { withFileTypes: true }).catch(() => [])) {
+      const abs = path.join(d, ent.name);
+      const r = rel ? `${rel}/${ent.name}` : ent.name;
+      if (ent.isDirectory()) await walk(abs, r);
+      else {
+        out.push(r);
+        bytes += (await stat(abs).catch(() => ({ size: 0 }))).size;
+      }
+    }
+  }
+  await walk(dir, "");
+  return { files: out, bytes };
+}
+
+const isOnlyJunk = (files) => files.every((f) => path.basename(f) === ".DS_Store");
+
+/** The steps that bring one email folder to the 0.13.0 layout. scope "work" plans only the .work/ removal. */
+async function planTidy(e, { scope, litmus }) {
+  const d = e.emailDir;
+  const steps = [];
+  const has = (p) => existsSync(path.join(d, p));
+  const del = async (p, why) => {
+    const { files, bytes } = existsSync(path.join(d, p)) && (await stat(path.join(d, p))).isDirectory() ? await filesBelow(path.join(d, p)) : { files: [p], bytes: (await stat(path.join(d, p))).size };
+    steps.push({ action: "delete", path: p, files: files.filter((f) => path.basename(f) !== ".DS_Store").length, kb: Math.round(bytes / 1024), why });
+  };
+  if (has(WORK_DIR)) await del(WORK_DIR, "build scratch, not needed after the build");
+  if (scope === "work") return steps;
+
+  if (has(LEGACY_HTML)) {
+    if (has(EMAIL_HTML)) await del(LEGACY_HTML, "an older copy of email.html");
+    else steps.push({ action: "move", from: LEGACY_HTML, to: EMAIL_HTML });
+  }
+  if (has("build")) steps.push({ action: "remove_folder_if_empty", path: "build" });
+
+  if (has("design")) {
+    const { files } = await filesBelow(path.join(d, "design"));
+    if (files.includes("figma.png") && !has(DESIGN_PNG)) steps.push({ action: "move", from: "design/figma.png", to: DESIGN_PNG });
+    const rest = files.filter((f) => !(f === "figma.png" && !has(DESIGN_PNG)) && path.basename(f) !== ".DS_Store");
+    for (const f of rest) await del(`design/${f}`, f === "figma.png" ? "a second copy of design.png" : "a capture used to cut images during the build");
+    steps.push({ action: "remove_folder_if_empty", path: "design" });
+  }
+
+  if (has("qa")) {
+    const tested = path.join("qa", `v${e.record.version}`, "published.html");
+    const sha = e.record.klaviyo?.publishedSha;
+    if (!has(TESTED_HTML) && has(tested) && sha && sha256(await readFile(path.join(d, tested))) === sha) {
+      steps.push({ action: "move", from: tested.split(path.sep).join("/"), to: TESTED_HTML });
+    }
+    await del("qa", "Litmus screenshots, Klaviyo renders and older published copies of past rounds");
+  }
+  if (litmus && has(LITMUS_DIR)) await del(LITMUS_DIR, "screenshots of the latest Litmus round");
+  return steps;
+}
+
+async function applyTidy(e, steps) {
+  const d = e.emailDir;
+  // Moves first, so that a delete of the parent folder never takes a file that is to be kept.
+  for (const st of steps.filter((x) => x.action === "move")) {
+    const from = await within(d, st.from);
+    const to = await within(d, st.to, { mustExist: false });
+    await copyFile(from, to);
+    await rm(from, { force: true });
+  }
+  for (const st of steps.filter((x) => x.action === "delete")) {
+    await rm(await within(d, st.path), { recursive: true, force: true });
+  }
+  for (const st of steps.filter((x) => x.action === "remove_folder_if_empty")) {
+    const dir = path.join(d, st.path);
+    const { files } = await filesBelow(dir);
+    if (existsSync(dir) && isOnlyJunk(files)) await rm(dir, { recursive: true, force: true });
+  }
+}
+
+tool(
+  "tidy_emails",
+  "Bring email folders to the simple layout: email.mjml, email.html, design.png, images/, email.json, litmus/ (latest round only), handoff/ (after approval). It moves build/email.html to email.html and design/figma.png to design.png, keeps the tested HTML as .tested.html, and deletes old Litmus screenshots (qa/), build captures (design/<other>, .work/) and empty folders. It never touches email.mjml, email.json, images/ or handoff/. Without apply it only lists the steps: show them to the user, and call again with apply true only after the user's yes, because deleted files cannot be restored. Exception: at the end of a build, call it with scope \"work\" and apply true for the built emails: that removes only the build's own .work/ folder.",
+  {
+    client: clientArg,
+    emails: z.array(z.string()).optional().describe("Email paths. Leave out emails and group to tidy every email of the client."),
+    group: z.string().optional(),
+    scope: z.enum(["all", "work"]).default("all").describe('"work": only remove .work/ (end of a build). "all": the full layout change.'),
+    litmus: z.boolean().default(false).describe("Also delete litmus/, the screenshots of the latest round. Only when that round is reviewed and the user does not need the images."),
+    apply: z.boolean().default(false).describe("false: list the steps only. true: do them."),
+  },
+  async ({ client, emails, group, scope, litmus, apply }) => {
+    const c = await requireClient(client);
+    const list = emails?.length || group ? await emailList(c, client, emails, group) : await findEmails(c.dir);
+    const out = [];
+    let files = 0;
+    let kb = 0;
+    for (const rel of list) {
+      const e = await requireEmail(client, rel);
+      const steps = await planTidy(e, { scope, litmus });
+      if (apply && steps.length) await applyTidy(e, steps);
+      const real = steps.filter((x) => x.action !== "remove_folder_if_empty");
+      files += real.reduce((n, x) => n + (x.files || 0), 0);
+      kb += real.reduce((n, x) => n + (x.kb || 0), 0);
+      if (real.length) out.push({ email: rel, steps: real.map((x) => (x.action === "move" ? `move ${x.from} → ${x.to}` : `delete ${x.path} (${x.files} file${x.files === 1 ? "" : "s"}, ${x.kb} KB): ${x.why}`)) });
+    }
+    // Client level: the empty brand/ folder that clients got before 0.13.0.
+    const brand = path.join(c.dir, "brand");
+    const brandEmpty = scope === "all" && existsSync(brand) && isOnlyJunk((await filesBelow(brand)).files);
+    if (brandEmpty && apply) await rm(brand, { recursive: true, force: true });
+    return {
+      applied: apply,
+      emails: out,
+      ...(brandEmpty && { client_folder: [`${apply ? "deleted" : "delete"} the empty brand/ folder`] }),
+      delete_total: { files, mb: +(kb / 1024).toFixed(1) },
+      ...(!out.length && !brandEmpty && { note: "Nothing to tidy: the folders already have the simple layout." }),
+      ...(!apply && (out.length || brandEmpty) && { next: "Show these steps to the user. Call tidy_emails again with apply: true only after the user says yes: deleted files cannot be restored." }),
+    };
+  }
+);
+
 tool(
   "update_email_record",
   'Update an email\'s record (email.json): deep-merge `patch`, optionally append one test result to `tests`, and add a history note. A test recorded after a fix plan (plan_fixes) must carry plan_results, one entry per fix; each result is also written to the workspace\'s library/lessons.md.',
@@ -531,7 +665,7 @@ tool(
       .record(z.string(), z.any())
       .optional()
       .describe(
-        'e.g. {"litmus_email_id":"12345678","alerts":1,"findings":[...],"open":["Gmail App Dark: band text pale green"],"plan_results":[{"item":1,"result":"failed","evidence":"qa/v3/gmailapp-dark-band.jpg: text still pale green"},{"item":2,"result":"worked","evidence":"…","variants":[{"id":"A","result":"failed"},{"id":"B","result":"worked"}]}]}. `open` lists the problems in our email that are still open after this round (empty list when none).'
+        'e.g. {"litmus_email_id":"12345678","alerts":1,"findings":[...],"open":["Gmail App Dark: band text pale green"],"plan_results":[{"item":1,"result":"failed","evidence":"litmus/iphone16gmailappdark.png: band text still pale green"},{"item":2,"result":"worked","evidence":"…","variants":[{"id":"A","result":"failed"},{"id":"B","result":"worked"}]}]}. `open` lists the problems in our email that are still open after this round (empty list when none).'
       ),
     note: z.string().optional(),
   },
@@ -597,7 +731,7 @@ tool(
           cause: z.string().describe("Why the client shows this (a mechanism, not a repeat of the symptom)"),
           source: z.string().describe("Where the cause comes from: a lessons.md line, a URL, a screenshot path, or what you measured. 'none' only with variants."),
           fix: z.string().describe("The change you will make"),
-          proof: z.string().describe("What the next round must show for the fix to count, for example 'qa/v4/gmailapp-dark-band.jpg: band text dark green'"),
+          proof: z.string().describe("What the next round must show for the fix to count, for example 'Gmail App iOS dark: band text dark green'"),
           variant_group: z.string().optional().describe("Group name used in <!-- variant <group> <id> --> blocks in email.mjml"),
           variants: z.array(z.string()).optional().describe('One line per variant: "A: control, unchanged", "B: band text as an image"'),
           why_different: z.string().optional().describe("Required when the fix looks like one that already failed (see find_lessons)"),
@@ -834,7 +968,7 @@ const COPYABLE = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".json", ".h
 
 tool(
   "import_file",
-  "Copy a file into an email's folder, e.g. a Figma or Litmus screenshot saved in a temp folder → design/figma.png, images/hero.png or qa/v2/outlook2021-top.jpg. Use this instead of shell cp. To save many files (all the Litmus screenshots of a review), pass them in `files` in ONE call: each call costs about 1.5 s.",
+  "Copy a file into an email's folder, e.g. a Figma screenshot saved in a temp folder → design.png, images/hero.png, or .work/hero-band.png (a parent capture to cut images from; tidy_emails removes .work/ at the end of the build). Use this instead of shell cp. To save many files, pass them in `files` in ONE call: each call costs about 1.5 s.",
   {
     client: clientArg,
     email: emailArg,
@@ -892,7 +1026,7 @@ tool(
     const target = await within(e.emailDir, rel, { mustExist: false });
     await mkdir(path.dirname(target), { recursive: true });
     const r = await solidPng(target, { color, width, height });
-    return { saved: rel, ...r, note: "Reference it as ../images/<file>. host_images uploads it with the other images." };
+    return { saved: rel, ...r, note: "Reference it as images/<file>. host_images uploads it with the other images." };
   }
 );
 
@@ -938,17 +1072,17 @@ tool(
   }
 );
 
-// Images that email.mjml uses: local ../images/<file> links, and files whose hosted link is in email.mjml.
+// Images that email.mjml uses: local images/<file> links (../images/ before 0.13.0), and files whose hosted link is in email.mjml.
 async function usedImages(e) {
   const mjml = await readFile(path.join(e.emailDir, "email.mjml"), "utf8").catch(() => "");
-  const used = new Set([...mjml.matchAll(/\.\.\/images\/([^"'()\s<>?#]+)/g)].map((m) => `images/${decodeURIComponent(m[1])}`));
+  const used = new Set([...mjml.matchAll(LOCAL_IMAGE_RE())].map((m) => decodeURIComponent(m[0].replace(/^\.\.\//, "").replace(/[?#].*$/, ""))));
   for (const [rel, url] of Object.entries(e.record.klaviyo?.images || {})) if (mjml.includes(url)) used.add(rel);
   return used;
 }
 
 tool(
   "remove_unused_images",
-  "List the files in the email's images/ folder that email.mjml does not use, or delete the ones you name. It refuses a file that email.mjml uses. Only images/ is touched; design/ keeps the Figma reference. host_images uploads only used files, so leftovers are clutter, not a risk.",
+  "List the files in the email's images/ folder that email.mjml does not use, or delete the ones you name. It refuses a file that email.mjml uses. Only images/ is touched; design.png keeps the Figma reference. host_images uploads only used files, so leftovers are clutter, not a risk.",
   {
     client: clientArg,
     email: emailArg,
@@ -1009,7 +1143,7 @@ tool(
   {
     client: clientArg,
     email: emailArg,
-    source: z.string().describe('e.g. "design/hero-band.png"'),
+    source: z.string().describe('e.g. ".work/hero-band.png"'),
     dest: z.string().describe('e.g. "images/hero.jpg"'),
     x: z.number(),
     y: z.number(),
@@ -1034,11 +1168,14 @@ async function compileOne(e) {
   const src = await within(e.emailDir, "email.mjml").catch(() => {
     throw new Error(`No email.mjml yet in ${e.emailDir}.`);
   });
-  const out = path.join(e.emailDir, "build", "email.html");
+  const out = path.join(e.emailDir, EMAIL_HTML);
   const source = await readFile(src, "utf8");
   const result = await mjml2html(source, { validationLevel: "soft", filePath: src });
-  await mkdir(path.dirname(out), { recursive: true });
   await writeFile(out, result.html);
+  // Before 0.13.0 the HTML lived in build/. Remove that copy, so only one email.html exists.
+  await rm(path.join(e.emailDir, LEGACY_HTML), { force: true });
+  const legacyDir = path.join(e.emailDir, "build");
+  if ((await readdir(legacyDir).catch(() => null))?.length === 0) await rm(legacyDir, { recursive: true, force: true });
   const bytes = Buffer.byteLength(result.html);
   const errors = (result.errors || []).slice(0, 25).map((x) => x.formattedMessage || x.message);
   e.record.lastBuild = { at: now(), bytes, mjml_errors: errors.length };
@@ -1058,7 +1195,7 @@ async function compileOne(e) {
 
 tool(
   "compile_email",
-  "Compile the email's email.mjml to build/email.html with MJML 5. Returns size and any MJML errors.",
+  "Compile the email's email.mjml to email.html (next to it) with MJML 5. Returns size and any MJML errors.",
   { client: clientArg, email: emailArg },
   async ({ client, email }) => compileOne(await requireEmail(client, email))
 );
@@ -1097,15 +1234,15 @@ function urlChecker(concurrency = 8) {
 
 tool(
   "precheck_email",
-  "Pre-check build/email.html before Klaviyo or Litmus: size, alt text, hosted https images, links and images responding, placeholder links, WCAG AA text contrast, text that loses contrast in Gmail App Android or Outlook Windows dark mode (approximation), dark-mode risk in transparent PNGs, near-black photo areas, and test values still in place. `failed` blocks a test. `warnings` do not.",
+  "Pre-check email.html before Klaviyo or Litmus: size, alt text, hosted https images, links and images responding, placeholder links, WCAG AA text contrast, text that loses contrast in Gmail App Android or Outlook Windows dark mode (approximation), dark-mode risk in transparent PNGs, near-black photo areas, and test values still in place. `failed` blocks a test. `warnings` do not.",
   { client: clientArg, email: emailArg, check_urls: z.boolean().default(true) },
   async ({ client, email, check_urls }) => precheckOne(await requireEmail(client, email), { check_urls })
 );
 
 async function precheckOne(e, { check_urls = true, checkUrl = urlChecker() } = {}) {
-  const file = path.join(e.emailDir, "build", "email.html");
+  const file = emailHtmlFile(e.emailDir);
   const html = await readFile(file, "utf8").catch(() => {
-    throw new Error("No build/email.html yet. Run compile_email first.");
+    throw new Error("No email.html yet. Run compile_email first.");
   });
   const checks = [];
   const warnings = [];
@@ -1291,15 +1428,15 @@ tool(
   { client: clientArg, email: emailArg, open: z.boolean().default(false).describe("Also open the compare page in the default browser") },
   async ({ client, email, open }) => {
     const e = await requireEmail(client, email);
-    const html = path.join(e.emailDir, "build", "email.html");
-    if (!existsSync(html)) throw new Error("No build/email.html yet. Run compile_email first.");
+    const html = emailHtmlFile(e.emailDir);
+    if (!existsSync(html)) throw new Error("No email.html yet. Run compile_email first.");
     const clientsRoot = path.join(e.ws, "clients");
     const { port } = await ensurePreviewServer(clientsRoot);
     const urls = previewUrls(port, await realpath(clientsRoot), await realpath(html), `${e.config.name} / ${e.email}`);
     if (open) openInBrowser(urls.compare);
     return {
       ...urls,
-      note: "The server runs while this Claude session is open. Local images (../images/…) show here; Klaviyo-hosted images need internet.",
+      note: "The server runs while this Claude session is open. Local images (images/…) show here; Klaviyo-hosted images need internet.",
     };
   }
 );
@@ -1353,7 +1490,7 @@ tool(
     const realRoot = await realpath(clientsRoot);
     const shown = [];
     for (const { e, row } of results) {
-      const html = e && path.join(e.emailDir, "build", "email.html");
+      const html = e && emailHtmlFile(e.emailDir);
       if (!html || !existsSync(html)) continue;
       const title = `${c.config.name} / ${e.email}`;
       const real = await realpath(html);
@@ -1461,7 +1598,7 @@ const relTo = (base, p) => path.relative(base, p).split(path.sep).join("/");
 
 tool(
   "pack_images_for_client",
-  "After an email passed its Litmus test: copy the images the tested HTML uses into emails/<email>/handoff/v<version>/images/ for upload to the client's Klaviyo, with an UPLOAD-STEPS.txt for the handler. Images already uploaded to this client's account (remembered from earlier handoffs) are reused instead of packed again. Records which test-account link each image replaces. Refuses if this version has no recorded test or the email was rebuilt after it. Returns absolute paths for browser uploads.",
+  "After an email passed its Litmus test: copy the images the tested HTML uses into emails/<email>/handoff/v<version>/images/ for upload to the client's Klaviyo, with an UPLOAD-STEPS.txt for the handler. Images already uploaded to this client's account (remembered from earlier handoffs) are reused instead of packed again. Records which test-account link each image replaces, and deletes the litmus/ screenshots of the last round. Refuses if this version has no recorded test or the email was rebuilt after it. Returns absolute paths for browser uploads.",
   {
     client: clientArg,
     email: emailArg,
@@ -1478,9 +1615,9 @@ tool(
     const { record } = e;
     let html;
     try {
-      html = await readFile(await within(e.emailDir, path.join("build", "email.html")), "utf8");
+      html = await readFile(emailHtmlFile(e.emailDir), "utf8");
     } catch {
-      throw new Error(`"${e.email}" has no build/email.html. Compile it first (build-email skill).`);
+      throw new Error(`"${e.email}" has no email.html. Compile it first (build-email skill).`);
     }
 
     const leftover = summarizeVariants(await readFile(path.join(e.emailDir, "email.mjml"), "utf8").catch(() => ""));
@@ -1510,8 +1647,8 @@ tool(
         linksChanged = change.changed_links;
       }
     }
-    if (html.includes("../images/")) {
-      throw new Error("The built HTML still uses local images (../images/...). Host them with the test-email skill first.");
+    if (hasLocalImage(html)) {
+      throw new Error("The built HTML still uses local images (images/...). Host them with the test-email skill first.");
     }
 
     const used = Object.entries(record.klaviyo?.images || {}).filter(([, url]) => url && html.includes(url));
@@ -1525,7 +1662,7 @@ tool(
     if (!used.length) {
       return {
         images: 0,
-        note: "This email has no images hosted in the test account, so build/email.html can be imported into the client's Klaviyo as it is.",
+        note: "This email has no images hosted in the test account, so email.html can be imported into the client's Klaviyo as it is.",
         ...(linksChanged.length && { links_changed_after_test: linksChanged }),
       };
     }
@@ -1611,8 +1748,12 @@ tool(
       note: `Packed ${toUpload.length} images for the client's Klaviyo${reused.length ? `, ${reused.length} reused` : ""} (v${record.version})`,
     });
     await saveRecord(e.recordFile, record);
+    // The email passed its test: the Litmus screenshots of the last round are no longer needed.
+    const screenshotsRemoved = existsSync(path.join(e.emailDir, LITMUS_DIR));
+    await rm(path.join(e.emailDir, LITMUS_DIR), { recursive: true, force: true });
 
     return {
+      ...(screenshotsRemoved && { litmus_screenshots_removed: true }),
       client_account: ck ? `${ck.accountName} (${ck.publicKey})` : "not recorded yet; set_client_klaviyo_account makes every link get checked against it",
       images_folder: relTo(e.dir, outDir),
       images_folder_absolute: outDir,
@@ -1660,12 +1801,12 @@ tool(
     }
     let html;
     try {
-      html = await readFile(await within(e.emailDir, path.join("build", "email.html")), "utf8");
+      html = await readFile(emailHtmlFile(e.emailDir), "utf8");
     } catch {
-      throw new Error(`"${e.email}" has no build/email.html any more. Compile, re-test and pack again.`);
+      throw new Error(`"${e.email}" has no email.html any more. Compile, re-test and pack again.`);
     }
     if (sha256(html) !== h.testedHtmlSha256) {
-      throw new Error("build/email.html changed after the images were packed. Re-test and pack again, so the client gets exactly what was tested.");
+      throw new Error("email.html changed after the images were packed. Re-test and pack again, so the client gets exactly what was tested.");
     }
 
     const remembered = Object.fromEntries(h.images.filter((i) => i.reuseUrl).map((i) => [i.packedAs, i.reuseUrl]));

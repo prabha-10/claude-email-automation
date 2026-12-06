@@ -28,7 +28,7 @@ If the browser tools (`mcp__Claude_Browser__*`) are not loaded yet, add `tabs_cr
 1. Read `<plugin_root>/skills/build-email/mjml-rules.md` and the "Variants" part of `<plugin_root>/skills/test-email/SKILL.md`.
 2. Read `email.mjml`. Make each plan item's fix or each requested change, and only that.
    - An item with variants: put each variant between the variant comments, with a label row first, as "Variants" describes. Variant A is the unchanged control.
-   - A new or changed image: save it in `images/`, refer to a new one as `../images/<file>`, then call `host_images`. It uploads only the new or changed files and swaps their links.
+   - A new or changed image: save it in `images/`, refer to a new one as `images/<file>`, then call `host_images`. It uploads only the new or changed files and swaps their links.
 3. `compile_email` and `precheck_email`. Every check must pass, also "Every image URL is absolute https". Warnings about test values and test variants are fine.
 4. `preview_email`, then a screenshot of the `compare` page in your own browser tab (`tabs_create`). Make sure that the change did not break the layout at 600px or 375px. Do not call `preview_email` with `open: true`.
 5. `update_email_record` with a note, for example "Fix plan v2 applied: items 1 and 2".

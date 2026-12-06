@@ -34,7 +34,7 @@
   <mj-body width="600px" background-color="#f4f4f4">
     <mj-section background-color="#ffffff" padding="24px 32px">
       <mj-column>
-        <mj-image src="../images/REPLACE_logo.png" alt="REPLACE_BRAND" width="140px" padding="0 0 24px" />
+        <mj-image src="images/REPLACE_logo.png" alt="REPLACE_BRAND" width="140px" padding="0 0 24px" />
         <mj-text css-class="h1">
           <h1 style="margin:0;font-family:'Open Sans', Arial, Helvetica, sans-serif;font-size:36px;line-height:44px;font-weight:700;color:#111111;">REPLACE_HEADLINE</h1>
         </mj-text>
@@ -45,11 +45,11 @@
 
     <mj-section background-color="#ffffff" padding="0 32px 24px" css-class="card-stack">
       <mj-column padding="0 8px 16px">
-        <mj-image src="../images/REPLACE_card1.jpg" alt="REPLACE_CARD_1" />
+        <mj-image src="images/REPLACE_card1.jpg" alt="REPLACE_CARD_1" />
         <mj-text padding="12px 0 0">REPLACE_CARD_1_TEXT</mj-text>
       </mj-column>
       <mj-column padding="0 8px 16px">
-        <mj-image src="../images/REPLACE_card2.jpg" alt="REPLACE_CARD_2" />
+        <mj-image src="images/REPLACE_card2.jpg" alt="REPLACE_CARD_2" />
         <mj-text padding="12px 0 0">REPLACE_CARD_2_TEXT</mj-text>
       </mj-column>
     </mj-section>

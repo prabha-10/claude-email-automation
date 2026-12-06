@@ -8,6 +8,6 @@ Shared, reusable material for every client in this workspace. When EmailQA made 
 
 The plugin keeps one more file, `client-behavior.md`, in its own library folder. It says what each email client does in dark mode, with sources. It updates with the plugin, so EmailQA does not copy it here. The `find_lessons` tool searches it.
 
-Client-specific material (logos, colours, footer details) belongs in `clients/<client>/brand/`, not here.
+Client-specific material (logos, colours, footer details) belongs in the client's folder, not here.
 
 To share this library with colleagues, put this folder in a shared git repository or drive.

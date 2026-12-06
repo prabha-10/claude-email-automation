@@ -117,8 +117,8 @@ export function compareWithTested(tested, current, testValues) {
 }
 
 /**
- * What changed in build/email.html since the version that Litmus tested. The tested HTML is the copy that
- * upsert_template saved in qa/v<version>/published.html. Older emails have no copy: then the answered values
+ * What changed in email.html since the version that Litmus tested. The tested HTML is the copy that
+ * upsert_template saved in .tested.html. Older emails have no copy: then the answered values
  * are put back in the current HTML, and the result must match the hash of the tested HTML.
  */
 export async function changeSinceTest(emailDir, record, html) {
@@ -127,7 +127,9 @@ export async function changeSinceTest(emailDir, record, html) {
   if (sha256(html) === testedSha) return { same: true, link_only: true, changed_links: [] };
   const answered = record.answeredValues || [];
   const testValues = [...answered.map((a) => a.test_value), ...(record.testValues || []).map((t) => t.value)];
-  const copy = await readFile(path.join(emailDir, "qa", `v${record.version}`, "published.html"), "utf8").catch(() => null);
+  // .tested.html since 0.13.0; qa/v<version>/published.html before.
+  let copy = await readFile(path.join(emailDir, ".tested.html"), "utf8").catch(() => null);
+  if (copy === null || sha256(copy) !== testedSha) copy = await readFile(path.join(emailDir, "qa", `v${record.version}`, "published.html"), "utf8").catch(() => null);
   if (copy !== null && sha256(copy) === testedSha) return compareWithTested(copy, html, testValues);
 
   // Only the links answered after the tested publish can explain a change since then.

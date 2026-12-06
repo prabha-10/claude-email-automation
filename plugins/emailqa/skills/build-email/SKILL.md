@@ -77,7 +77,7 @@ If `new_email` returns `test_client: true`, the client is a test client. Note `d
 
 The first goal is the images: as soon as the outline gives the image nodes, export them and upload them (step 4). Work out the layout details after the upload.
 
-- `figma_capture_screenshot` of the frame at scale 1. Claude Code saves the image to a file and shows its path. Copy it with `import_file` to `design/figma.png`. This is the reference for every later comparison. If no path is available, ask the user to export the frame as PNG to Downloads, and import that file.
+- `figma_capture_screenshot` of the frame at scale 1. Claude Code saves the image to a file and shows its path. Copy it with `import_file` to `design.png`. This is the reference for every later comparison. If no path is available, ask the user to export the frame as PNG to Downloads, and import that file.
 - The Figma bridge caps every capture at 1568px on the longest side. A frame taller than 1568px therefore comes back below scale 1, and the result gives the real `scale`. Take sizes and positions from the outline, not from the image. If you must measure on the image (text converted to outlines), divide by that scale. For one detail at full size, capture its section node, which is shorter.
 - Layout: run [figma-outline.js](figma-outline.js) with `figma_execute`. Read the script, replace `__NODE_ID__`, pass `fileKey` and `timeout: 30000`. It gives positions relative to the frame, sizes, blend modes, fills, borders (`stroke`), fonts, text and underlines. A text layer that mixes styles gets one `run` line per style. If the result is too large and goes to a file, call `summarize_design` with that file path. `summarize_design` also lists `links_in_design`: the real links set in Figma. Use them before any fake link. For auto-layout detail, `figma_get_component_for_development_deep` (depth 0) is the other option, and `summarize_design` reads it too. An extra read-only `figma_execute` for a detail that the outline misses is fine. Say in the report what was missing.
 - Read the `warnings` first:
@@ -92,18 +92,18 @@ The first goal is the images: as soon as the outline gives the image nodes, expo
 For each image node (photos, kept illustrations, icons):
 
 - `figma_capture_screenshot` with the node ID and `scale: 2`, then `import_file` to `images/<descriptive-name>.<ext>`. Use PNG for icons and anything with transparency. Use JPG for photos: `convert_image` with `max_width` 1200 (2x a 600px display width) and `quality` 75 to 82. Then remove the PNG with `remove_unused_images`.
-- Blend modes and overlaps: a layer that you export alone loses its blend and whatever is under it. Capture its parent (the band or section), import it to `design/`, and cut the layer out with `crop_image`. Use the layer's x, y, w and h relative to that parent, and the parent's design width.
+- Blend modes and overlaps: a layer that you export alone loses its blend and whatever is under it. Capture its parent (the band or section), import it to `.work/`, and cut the layer out with `crop_image`. `.work/` is scratch space: the build removes it at the end. Use the layer's x, y, w and h relative to that parent, and the parent's design width.
 - A layer that a frame clips exports as the visible part only. Do not crop it a second time.
 - Exports stop at 1568px on the longest side. Anything shown wider than 784px therefore comes out below 2x. Say so in the report.
 - Run `image_info` on all images. Fix "transparent PNG with dark pixels" warnings, because those parts disappear in dark mode: add a light outline or a solid background. Convert large opaque PNGs to JPG, and make files over 1 MB smaller with `convert_image`. If `image_info` warns about near-black photo areas, you can test a `lift_blacks` copy as a variant in the Litmus test. Do not replace the photo now.
 - Call `remove_unused_images` with no files to list leftovers, then remove them.
-- Upload: when the images are final, call `host_images`. Before `email.mjml` exists, it uploads every image in `images/` to the Klaviyo TEST account and returns `links`: `../images/<file>` → the hosted link. One upload counts against the Klaviyo limit of 500 uploads a day, and an unchanged file is never uploaded twice.
+- Upload: when the images are final, call `host_images`. Before `email.mjml` exists, it uploads every image in `images/` to the Klaviyo TEST account and returns `links`: `images/<file>` → the hosted link. One upload counts against the Klaviyo limit of 500 uploads a day, and an unchanged file is never uploaded twice.
 
 ## 5. Write the MJML with the CDN links
 
 Write `email.mjml` in the email folder, and follow [mjml-rules.md](mjml-rules.md). Use the hosted links from `host_images` for every image: `mj-image src`, `background-url`, CSS `url()` and Outlook VML. The local preview shows hosted links too.
 
-If you add or change an image later, save it in `images/`, refer to it as `../images/<file>` if it is new, and call `host_images` again. It uploads only the new or changed files and swaps their links in `email.mjml`.
+If you add or change an image later, save it in `images/`, refer to it as `images/<file>` if it is new, and call `host_images` again. It uploads only the new or changed files and swaps their links in `email.mjml`.
 
 Missing information, real client: if the design has no real links, footer address or similar values, use values that are clearly fake. Record each with `set_test_values` (a label and the exact value). These values are the email's missing information. The pre-check keeps warning until you replace them, so they cannot get into a real send.
 
@@ -121,9 +121,10 @@ Missing information, test client: use demo values, and do not record them. A dem
 - `compile_email`. Fix any MJML errors.
 - `precheck_email`. Every check must pass, also "Every image URL is absolute https". If that check fails, a link is still local: call `host_images`, then compile and check again. Fix every other failure, and read the warnings.
 - A contrast failure on a colour that you chose (a guessed colour, a fallback) is yours to fix. A contrast failure on a colour from the design is not. Keep the design colour and list it in the report for the designer, with the "nearest passing text colour" that the pre-check gives. That colour also says whether it stays readable in the Gmail and Outlook dark frames.
-- `preview_email`. Take a screenshot of the `compare` page with the browser. It shows 600px, 375px and three client dark frames. Each frame is as tall as the email, so scroll for a tall email. To look at one view, open its own URL from `preview_email` (`desktop` or a `dark_` URL), and use `resize_window` with width 375 for mobile. Compare it with `design/figma.png`. Fix layout problems, mobile stacking and dark-mode issues before any Litmus test. The `precheck_email` warnings that start with "Dark mode," name the text that the Gmail or Outlook frame makes hard to read. Here a fix costs nothing, but in Litmus it costs a round.
+- `preview_email`. Take a screenshot of the `compare` page with the browser. It shows 600px, 375px and three client dark frames. Each frame is as tall as the email, so scroll for a tall email. To look at one view, open its own URL from `preview_email` (`desktop` or a `dark_` URL), and use `resize_window` with width 375 for mobile. Compare it with `design.png`. Fix layout problems, mobile stacking and dark-mode issues before any Litmus test. The `precheck_email` warnings that start with "Dark mode," name the text that the Gmail or Outlook frame makes hard to read. Here a fix costs nothing, but in Litmus it costs a round.
 - Spacer cells: do not put `&nbsp;` in a cell with `line-height:0` or `font-size:0` (for example between social icons). Classic Outlook draws it as a white block. Use `padding-left` on the next cell.
 - `update_email_record` with a note such as "Built from Figma node 1:4909, fonts guessed: …".
+- `tidy_emails` with this email, `scope: "work"` and `apply: true`. It removes the build's `.work/` folder, so the email folder keeps only `email.mjml`, `email.html`, `design.png`, `images/` and `email.json`.
 
 ## 7. Build report and questions (phase 3), then stop
 

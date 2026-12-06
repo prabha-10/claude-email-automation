@@ -69,7 +69,7 @@ For each other client, wait until the top is drawn, then take a screenshot. Then
 
 Compare each client with `design/figma.png`. Look for layout breaks, cropped or missing images, wrong fonts or wrapping, misaligned stacking on mobile, and dark-mode problems. Skim the rest of the grid as thumbnails for big failures only.
 
-If the email has test variants, each variant starts with a coloured label row ("VARIANT band B: ..."). For every plan client, scroll to each label row, and keep one image per variant with its label row in the picture. If two variants share one image, name the file with both ids, for example `qa/v3/outlook2021-dark-footer-B-C.jpg`, and use it for both. Judge each variant against the item's `proof` line, with one of three verdicts:
+If the email has test variants, each variant starts with a coloured label row ("VARIANT band B: ..."). For every plan client, scroll to each label row, and keep one image per variant with its label row in the picture. If two variants share one image, name the file with both ids, for example `litmus/outlook2021-dark-footer-B-C.jpg`, and use it for both. Judge each variant against the item's `proof` line, with one of three verdicts:
 
 - `ok`: the image shows what the proof asks for.
 - `bad`: the image does not show it.
@@ -99,7 +99,7 @@ After a dark-mode warning in the pre-check, add the dark clients that the warnin
 
 ## Save the evidence
 
-Copy all the screenshots into `qa/v<version>/` with one `import_file` call that lists them in `files`. At the end, close your tab.
+Copy all the screenshots into `litmus/` with one `import_file` call that lists them in `files`. At the end, close your tab.
 
 ## Fix plan items and variants
 

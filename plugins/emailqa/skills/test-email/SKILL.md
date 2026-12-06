@@ -100,7 +100,7 @@ Two parts: capture the screenshots, then review them.
 
 ### Capture
 
-Call `capture_litmus` for every email of the round, all in one message. It waits for the test email to arrive in Litmus (up to `wait_s`), then saves one full-length image per client into `qa/v<version>/`. It takes about 30 to 60 s.
+Call `capture_litmus` for every email of the round, all in one message. It waits for the test email to arrive in Litmus (up to `wait_s`), then saves one full-length image per client into `litmus/`. It takes about 30 to 60 s. `litmus/` holds the latest round only: the capture of a new version deletes the images of the round before, and the handoff deletes the last ones. The round results stay in `email.json` and `library/lessons.md` as text.
 
 | Round | `clients` | `checklist` |
 |---|---|---|
@@ -115,7 +115,7 @@ Anchors of other clients: `ol365dark` (Outlook 365 dark), `ol365`, `outlookforma
 
 ### Review
 
-Start one `emailqa:litmus-reviewer` agent per email, all in one message. It runs on Sonnet and needs no browser. Give each agent: `client`, `email`, `version`, `email_folder`, `images`, `not_rendered`, and `checklist` (round 1) from the `capture_litmus` result. From round 2 on, also give it the items of the last fix plan: for each item, the client apps, the `proof` line, and the variant ids. Each agent returns what it saw as JSON.
+Start one `emailqa:litmus-reviewer` agent per email, all in one message. It runs on Sonnet and needs no browser. Give each agent: `client`, `email`, `version`, `email_folder`, `design`, `images`, `not_rendered`, and `checklist` (round 1) from the `capture_litmus` result. From round 2 on, also give it the items of the last fix plan: for each item, the client apps, the `proof` line, and the variant ids. Each agent returns what it saw as JSON.
 
 - Known limits: before round 1, call `find_lessons` for each "Dark mode," warning and each near-black photo warning. If the lessons show only failed fixes or ideas for that client and symptom, and no plan item tests a fix in this round, give it to the agent as `known_limits` (client and area). Also give it every item of the email's `accepted_limits` (in `email.json`), so that the agent does not report an accepted result again.
 - A finding that the agent lists in `same_as_design` is not a problem. Do not check it again.
@@ -134,12 +134,12 @@ Sort the findings with the workspace's `library/known-noise.md` into three group
 Then `update_email_record` with `add_test`:
 
 ```json
-{"litmus_email_id": "12345678", "alerts": 1, "compliance": {"address": "passed", "unsubscribe_link": "passed", "one_click": "failed (account side)"}, "findings": ["..."], "open": ["Gmail App Dark: band text pale green"], "screenshots": "qa/v2/"}
+{"litmus_email_id": "12345678", "alerts": 1, "compliance": {"address": "passed", "unsubscribe_link": "passed", "one_click": "failed (account side)"}, "findings": ["..."], "open": ["Gmail App Dark: band text pale green"], "screenshots": "litmus/"}
 ```
 
 `open` lists the problems in "Our email" that are still open after this round. If no problem is open, use an empty list.
 
-If the last fix plan has items, `add_test` must also have `plan_results`. For each plan item, give the item number, `result` (worked, failed or inconclusive) and `evidence` (a screenshot path and what it shows). For an item with variants, add `variants` with the result of each variant. `update_email_record` refuses without them. It writes every result into `library/lessons.md`, so a failed fix is not tried again.
+If the last fix plan has items, `add_test` must also have `plan_results`. For each plan item, give the item number, `result` (worked, failed or inconclusive) and `evidence`: the client and what the image shows, in words. The screenshot path alone is not enough, because the next round deletes the image. For an item with variants, add `variants` with the result of each variant. `update_email_record` refuses without them. It writes every result into `library/lessons.md`, so a failed fix is not tried again.
 
 Do step 8 up to the plan for every email of the round. Then show the round report (see "Round report") and stop.
 

@@ -14,7 +14,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { VERSION, envValue, now, readJson, registerTools, writeJson } from "./lib/common.mjs";
-import { isAllowedRecipient, litmusBases, requireEmail, requireWorkspace, saveRecord, within } from "./lib/workspace.mjs";
+import { LOCAL_IMAGE_RE, TESTED_HTML, emailHtmlFile, isAllowedRecipient, litmusBases, requireEmail, requireWorkspace, saveRecord, within } from "./lib/workspace.mjs";
 import { planGuard } from "./lib/plans.mjs";
 import { changeSinceTest } from "./lib/missing-info.mjs";
 
@@ -188,7 +188,7 @@ tool(
 
 tool(
   "host_images",
-  "Host the email's images on the Klaviyo TEST account in ONE call, instead of upload_image per file and hand edits. Build phase: call it right after the image export, before email.mjml exists. It uploads every image in images/ and returns `links` (../images/<file> → hosted link), so the MJML uses the CDN links from the start. Later: it finds each ../images/<file> reference in email.mjml (mj-image src, background-url, CSS url() and Outlook VML), uploads it (reusing unchanged files), and rewrites email.mjml to the hosted links. It also re-uploads images hosted earlier whose file changed since (after convert_image, crop_image or lift_blacks), and swaps their links. Then run compile_email and precheck_email.",
+  "Host the email's images on the Klaviyo TEST account in ONE call, instead of upload_image per file and hand edits. Build phase: call it right after the image export, before email.mjml exists. It uploads every image in images/ and returns `links` (images/<file> → hosted link), so the MJML uses the CDN links from the start. Later: it finds each local images/<file> reference in email.mjml (also the older ../images/<file> form) (mj-image src, background-url, CSS url() and Outlook VML), uploads it (reusing unchanged files), and rewrites email.mjml to the hosted links. It also re-uploads images hosted earlier whose file changed since (after convert_image, crop_image or lift_blacks), and swaps their links. Then run compile_email and precheck_email.",
   {
     client: clientArg,
     email: emailArg,
@@ -220,7 +220,7 @@ tool(
       if (!hosted.length && !missing.length) throw new Error(`No email.mjml and no images in ${e.emailDir}/images yet. Export the images first.`);
       return {
         hosted: hosted.map(({ file, url, reused }) => ({ file, url, ...(reused ? { reused } : { uploaded: true }) })),
-        links: Object.fromEntries(hosted.map((h) => [`../${h.file}`, h.url])),
+        links: Object.fromEntries(hosted.map((h) => [h.file, h.url])),
         uploaded: hosted.filter((h) => !h.reused).length,
         reused: hosted.filter((h) => h.reused).length,
         ...(missing.length && { not_hosted: missing }),
@@ -230,13 +230,13 @@ tool(
       };
     }
     // 1. Local references.
-    const local = [...new Set([...mjml.matchAll(/\.\.\/images\/[^"'()\s<>]+/g)].map((m) => m[0]))];
+    const local = [...new Set([...mjml.matchAll(LOCAL_IMAGE_RE())].map((m) => m[0]))].sort((a, b) => b.length - a.length);
     for (const ref of local) {
       const file = ref.replace(/^\.\.\//, "");
       try {
         const earlier = hosted.find((h) => h.file === file);
         const r = earlier || (await hostImage(e, client, file));
-        mjml = mjml.split(ref).join(r.url);
+        mjml = mjml.replace(LOCAL_IMAGE_RE(), (m) => (m === ref ? r.url : m));
         if (!earlier) hosted.push(r);
       } catch (err) {
         missing.push({ file, error: String(err.message || err) });
@@ -365,15 +365,15 @@ async function findTemplateByName(name) {
 
 tool(
   "upsert_template",
-  'Publish the email\'s build/email.html as a custom-HTML template named "[TEST] <client name> / <email>". Updates the same template every round (ID kept in email.json), bumps the email\'s version, and records it. Does nothing if the HTML is unchanged since the last publish.',
+  'Publish the email\'s email.html as a custom-HTML template named "[TEST] <client name> / <email>". Updates the same template every round (ID kept in email.json), bumps the email\'s version, and records it. Does nothing if the HTML is unchanged since the last publish.',
   { client: clientArg, email: emailArg },
   async ({ client, email }) => {
     const e = await requireEmail(client, email);
     const prefix = await testPrefix();
-    const html = await readFile(path.join(e.emailDir, "build", "email.html"), "utf8").catch(() => {
-      throw new Error("No build/email.html. Run compile_email first.");
+    const html = await readFile(emailHtmlFile(e.emailDir), "utf8").catch(() => {
+      throw new Error("No email.html. Run compile_email first.");
     });
-    if (Buffer.byteLength(html) > MAX_HTML_BYTES) throw new Error("build/email.html is larger than 1 MB.");
+    if (Buffer.byteLength(html) > MAX_HTML_BYTES) throw new Error("email.html is larger than 1 MB.");
     if (/src="(?!https:\/\/)[^"]+"/i.test(html.replace(/<!--[\s\S]*?-->/g, ""))) {
       throw new Error("The email still has local images. Upload them with upload_image and use the returned URLs first.");
     }
@@ -413,18 +413,17 @@ tool(
     Object.assign(k, { templateId: id, templateName: fullName, publishedSha: sha, publishedAt: now() });
     // The exact HTML of this version. After the test, the handoff compares the build with it, so real links can
     // replace test links without a new round.
-    const qaDir = path.join(e.emailDir, "qa", `v${e.record.version}`);
-    await mkdir(qaDir, { recursive: true });
-    await writeFile(path.join(qaDir, "published.html"), html);
+    // One copy only, of the latest version: .tested.html in the email folder.
+    await writeFile(path.join(e.emailDir, TESTED_HTML), html);
     (e.record.history ||= []).push({ at: now(), note: `v${e.record.version} published to Klaviyo test template ${id} (${action})` });
     await saveRecord(e.recordFile, e.record);
-    return { action, version: e.record.version, qa_folder: `qa/v${e.record.version}/`, ...summarize(res.data) };
+    return { action, version: e.record.version, ...summarize(res.data) };
   }
 );
 
 tool(
   "render_template",
-  "Render the email's Klaviyo template with sample data (e.g. {\"first_name\":\"Paula\"}) to check the Klaviyo tags. Nothing is sent. Saves qa/v<version>/klaviyo-render.html and reports tags left unrendered.",
+  "Render the email's Klaviyo template with sample data (e.g. {\"first_name\":\"Paula\"}) to check the Klaviyo tags. Nothing is sent and nothing is saved. Reports tags left unrendered.",
   { client: clientArg, email: emailArg, context: z.record(z.string(), z.any()).default({}) },
   async ({ client, email, context }) => {
     const e = await requireEmail(client, email);
@@ -433,11 +432,8 @@ tool(
     const res = await klaviyo("POST", "/template-render", { json: { data: { type: "template", id, attributes: { context } } } });
     const a = res.data.attributes;
     const html = a.html || "";
-    const target = await within(e.emailDir, path.join("qa", `v${e.record.version}`, "klaviyo-render.html"), { mustExist: false });
-    await mkdir(path.dirname(target), { recursive: true });
-    await writeFile(target, html);
     const leftover = [...new Set([...html.matchAll(/\{\{[^}]*\}\}|\{%[^%]*%\}/g)].map((m) => m[0]))];
-    return { saved_to: `qa/v${e.record.version}/klaviyo-render.html`, html_bytes: Buffer.byteLength(html), unrendered_tags: leftover, text_preview: (a.text || "").slice(0, 400) };
+    return { html_bytes: Buffer.byteLength(html), unrendered_tags: leftover, text_preview: (a.text || "").slice(0, 400) };
   }
 );
 

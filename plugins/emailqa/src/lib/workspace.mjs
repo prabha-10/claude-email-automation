@@ -2,7 +2,9 @@
 //
 // Per computer:  ${CLAUDE_PLUGIN_DATA}/machine.json   setup state, workspace location, Figma server version
 // Workspace:     <Email Projects>/workspace.json, library/, clients/<client>/...
-// Client:        clients/<client>/client.json, brand/, emails/<email> or emails/<group>/<email>, .cache/
+// Client:        clients/<client>/client.json, emails/<email> or emails/<group>/<email>, .cache/
+// Email:         email.mjml, email.html, design.png, images/, email.json, litmus/ (latest round only),
+//                handoff/ (after approval), .tested.html (the HTML Litmus tested), .work/ (build scratch)
 
 import { existsSync, realpathSync } from "node:fs";
 import { mkdir, readdir, realpath, stat } from "node:fs/promises";
@@ -10,6 +12,36 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { envValue, now, readJson, writeJson, slugify, SLUG_RE, figmaFileKey } from "./common.mjs";
+
+// ---------- email folder layout ----------
+
+export const EMAIL_HTML = "email.html"; // compiled HTML, next to email.mjml
+export const DESIGN_PNG = "design.png"; // the Figma reference
+export const LITMUS_DIR = "litmus"; // screenshots of the latest Litmus round only
+export const TESTED_HTML = ".tested.html"; // copy of the HTML that went to Litmus (upsert_template)
+export const WORK_DIR = ".work"; // build scratch: parent captures for crop_image; removed at the end of the build
+// Layout before 0.13.0: build/email.html, design/figma.png, qa/v<N>/. tidy_emails moves an email to the new layout.
+export const LEGACY_HTML = path.join("build", "email.html");
+
+/** A local image reference in MJML or HTML: images/<file> (or ../images/<file> from before 0.13.0), never a hosted URL. */
+export const LOCAL_IMAGE_RE = () => /(?<=^|["'(\s=,])(?:\.\.\/)?images\/[^"'()\s<>,]+/g;
+export const hasLocalImage = (text) => LOCAL_IMAGE_RE().test(text);
+
+/** Path of the email's compiled HTML: email.html, or build/email.html in an email from before 0.13.0. */
+export function emailHtmlFile(emailDir) {
+  const now = path.join(emailDir, EMAIL_HTML);
+  if (existsSync(now)) return now;
+  const legacy = path.join(emailDir, LEGACY_HTML);
+  return existsSync(legacy) ? legacy : now;
+}
+
+/** Path of the design reference: design.png, or design/figma.png before 0.13.0. */
+export function designFile(emailDir) {
+  const now = path.join(emailDir, DESIGN_PNG);
+  if (existsSync(now)) return now;
+  const legacy = path.join(emailDir, "design", "figma.png");
+  return existsSync(legacy) ? legacy : now;
+}
 
 // ---------- plugin and data folders ----------
 

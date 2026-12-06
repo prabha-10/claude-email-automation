@@ -193,17 +193,17 @@ check(!r.isError && r.data.width === 120, "import_file copies into images/", r.t
 check(r.data.warnings?.some((w) => /dark/i.test(w)), "dark-pixel transparent PNG flagged");
 r = await b.call("import_file", { client: "acme-outdoors", email: "spring-campaign/spring-teaser", source_path: "/etc/hosts", dest: "images/x.png" });
 check(r.isError, "import_file refuses files outside allowed folders");
-await b.call("import_file", { client: "acme-outdoors", email: "spring-campaign/spring-teaser", source_path: path.join(dirs.src, "band.png"), dest: "design/band.png" });
-r = await b.call("crop_image", { client: "acme-outdoors", email: "spring-campaign/spring-teaser", source: "design/band.png", dest: "images/hero.jpg", x: 100, y: 50, w: 300, h: 100, design_width: 600 });
+await b.call("import_file", { client: "acme-outdoors", email: "spring-campaign/spring-teaser", source_path: path.join(dirs.src, "band.png"), dest: ".work/band.png" });
+r = await b.call("crop_image", { client: "acme-outdoors", email: "spring-campaign/spring-teaser", source: ".work/band.png", dest: "images/hero.jpg", x: 100, y: 50, w: 300, h: 100, design_width: 600 });
 check(!r.isError && r.data.width === 600 && r.data.height === 200 && r.data.scale === 2, "crop_image uses 2x scale", r.text);
-r = await b.call("convert_image", { client: "acme-outdoors", email: "spring-campaign/spring-teaser", file: "design/band.png" });
+r = await b.call("convert_image", { client: "acme-outdoors", email: "spring-campaign/spring-teaser", file: ".work/band.png" });
 check(!r.isError && r.data.to_bytes > 0, "convert_image PNG → JPG", r.text);
 // At scale 2, x 10.3 starts at pixel 20.6: pixel 20 is only partly inside, so the crop starts at 21 and ends at 220.
-r = await b.call("crop_image", { client: "acme-outdoors", email: "spring-campaign/spring-teaser", source: "design/band.png", dest: "images/edge.png", x: 10.3, y: 5.3, w: 100, h: 50, design_width: 600 });
+r = await b.call("crop_image", { client: "acme-outdoors", email: "spring-campaign/spring-teaser", source: ".work/band.png", dest: "images/edge.png", x: 10.3, y: 5.3, w: 100, h: 50, design_width: 600 });
 check(!r.isError && r.data.width === 199 && r.data.height === 99, "crop_image leaves out edge pixels the crop only partly covers", r.text);
 r = await b.call("convert_image", { client: "acme-outdoors", email: "spring-campaign/spring-teaser", file: "images/hero.jpg", max_width: 300, quality: 75 });
 check(!r.isError && r.data.to === "images/hero.jpg" && r.data.width === 300 && r.data.height === 100, "convert_image scales a JPG down in place", r.text);
-r = await b.call("convert_image", { client: "acme-outdoors", email: "spring-campaign/spring-teaser", file: "design/band.png", max_width: 400 });
+r = await b.call("convert_image", { client: "acme-outdoors", email: "spring-campaign/spring-teaser", file: ".work/band.png", max_width: 400 });
 check(!r.isError && r.data.width === 400 && r.data.height === 133 && /remove_unused_images/.test(r.data.note || ""), "convert_image scales a PNG down while it converts", r.text);
 
 // A photo with a large near-black area (the Outlook 2021 specks lead), and lift_blacks.
@@ -231,7 +231,7 @@ writeFileSync(
   path.join(emailDir, "email.mjml"),
   `<mjml lang="en"><mj-head><mj-title>Spring</mj-title><mj-preview>Spring teaser preview text for testing the build</mj-preview></mj-head>
 <mj-body width="600px" background-color="#f6f6f3"><mj-section background-color="#ffffff"><mj-column>
-<mj-image src="../images/logo.png" alt="Acme" width="120px" />
+<mj-image src="images/logo.png" alt="Acme" width="120px" />
 <mj-image src="../images/photo.jpg" alt="Photo" />
 <mj-text font-size="16px" color="#222222">Hello {{ first_name|default:"there" }}</mj-text>
 <mj-button href="https://example.com/shop" background-color="#c8102e" color="#ffffff">Shop now</mj-button>
@@ -263,7 +263,7 @@ check(!r.isError && !r.data.checks.some((c) => c.check === "Link responds"), "pr
 
 r = await b.call("remove_unused_images", { client: "acme-outdoors", email: "spring-campaign/spring-teaser" });
 check(!r.isError && r.data.unused.includes("images/edge.png") && r.data.unused.includes("images/unused-dark.jpg") && !r.data.unused.includes("images/logo.png"), "remove_unused_images lists the files email.mjml does not use", r.text);
-r = await b.call("remove_unused_images", { client: "acme-outdoors", email: "spring-campaign/spring-teaser", files: ["images/edge.png", "images/logo.png", "design/band.png", "images/../email.json"] });
+r = await b.call("remove_unused_images", { client: "acme-outdoors", email: "spring-campaign/spring-teaser", files: ["images/edge.png", "images/logo.png", ".work/band.png", "images/../email.json"] });
 const emailImages = path.join(ws, "clients", "acme-outdoors", "emails", "spring-campaign", "spring-teaser", "images");
 check(!r.isError && r.data.removed.join() === "images/edge.png" && r.data.refused.length === 3 && !existsSync(path.join(emailImages, "edge.png")) && existsSync(path.join(emailImages, "logo.png")), "remove_unused_images deletes only unused files in images/", r.text);
 
@@ -271,11 +271,11 @@ check(!r.isError && r.data.removed.join() === "images/edge.png" && r.data.refuse
 writeJpg(path.join(dirs.src, "shot1.jpg"), 300, 200, () => [200, 200, 200, 255]);
 writeJpg(path.join(dirs.src, "shot2.jpg"), 300, 200, darkPhoto);
 r = await b.call("import_file", { client: "acme-outdoors", email: "spring-campaign/spring-teaser", files: [
-  { source_path: path.join(dirs.src, "shot1.jpg"), dest: "qa/v1/outlook2021-top.jpg" },
-  { source_path: path.join(dirs.src, "shot2.jpg"), dest: "qa/v1/outlook2021-mid.jpg" },
-  { source_path: path.join(dirs.src, "missing.jpg"), dest: "qa/v1/missing.jpg" },
+  { source_path: path.join(dirs.src, "shot1.jpg"), dest: "litmus/outlook2021-top.jpg" },
+  { source_path: path.join(dirs.src, "shot2.jpg"), dest: "litmus/outlook2021-mid.jpg" },
+  { source_path: path.join(dirs.src, "missing.jpg"), dest: "litmus/missing.jpg" },
 ] });
-check(!r.isError && r.data.saved === 2 && r.data.failed.length === 1 && r.data.files[1].width === 300 && !("warnings" in r.data.files[1]), "import_file saves many files in one call and skips the image analysis for qa/", r.text);
+check(!r.isError && r.data.saved === 2 && r.data.failed.length === 1 && r.data.files[1].width === 300 && !("warnings" in r.data.files[1]), "import_file saves many files in one call and skips the image analysis outside images/", r.text);
 r = await b.call("import_file", { client: "acme-outdoors", email: "spring-campaign/spring-teaser" });
 check(r.isError, "import_file needs a file");
 
@@ -283,7 +283,7 @@ r = await b.call("make_solid_image", { client: "acme-outdoors", email: "spring-c
 check(!r.isError && r.data.width === 64 && r.data.height === 64 && existsSync(path.join(emailImages, "footer-tile.png")), "make_solid_image makes a 64px tile", r.text);
 r = await b.call("image_info", { client: "acme-outdoors", email: "spring-campaign/spring-teaser", file: "images/footer-tile.png" });
 check(!r.isError && r.data.format === "png" && r.data.width === 64, "the tile is a valid PNG", r.text);
-r = await b.call("make_solid_image", { client: "acme-outdoors", email: "spring-campaign/spring-teaser", color: "#111115", dest: "design/tile.png" });
+r = await b.call("make_solid_image", { client: "acme-outdoors", email: "spring-campaign/spring-teaser", color: "#111115", dest: ".work/tile.png" });
 check(r.isError, "make_solid_image writes only into images/");
 
 r = await b.call("set_test_values", { client: "acme-outdoors", email: "spring-campaign/spring-teaser", values: [{ label: "Shop link", value: "https://example.com/shop" }, { label: "Footer address", value: "100 Sample Street" }] });
@@ -307,7 +307,7 @@ if (!r.isError) {
   check(gmail !== light && outlook !== light && gmail !== outlook, "each client dark view changes the colours its own way");
   check(gmail.includes("{{ first_name") && gmail.includes("{% unsubscribe_link %}"), "dark views keep Klaviyo tags");
   check(/#ffffff/i.test(light) && (await fetch(r.data.desktop + "?dark=nope")).status === 400, "unknown dark mode refused");
-  const img = await fetch(r.data.desktop.replace("build/email.html", "images/logo.png"));
+  const img = await fetch(r.data.desktop.replace(/email\.html$/, "images/logo.png"));
   check(img.status === 200, "preview serves local images");
   const escape = await fetch(r.data.desktop.replace(/\/c\/.*$/, "/c/..%2F..%2Fworkspace.json"));
   check(escape.status === 403 || escape.status === 404, "preview can't escape clients/");
@@ -334,11 +334,11 @@ if (!r.isError) {
   check(launch?.passed === true && launch.failed.length === 0 && launch.mjml_errors.length === 0, "check_emails: a clean email passes", JSON.stringify(launch));
   check(teaser?.passed === false && teaser.failed.some((f) => /contrast/i.test(f)), "check_emails: the failing email shows its failed checks", JSON.stringify(teaser));
   check(teaser?.warnings?.some((w) => /^Dark mode, Gmail App Android/.test(w)), "check_emails keeps the dark-mode warnings", JSON.stringify(teaser?.warnings));
-  check(r.data.passed === 1 && existsSync(path.join(ws, "clients", C, "emails", "spring-campaign", "spring-launch", "build", "email.html")), "check_emails compiles each email", r.text);
+  check(r.data.passed === 1 && existsSync(path.join(ws, "clients", C, "emails", "spring-campaign", "spring-launch", "email.html")), "check_emails compiles each email", r.text);
   if (r.data.overview) {
     const res = await fetch(r.data.overview);
     const page = await res.text();
-    check(res.status === 200 && page.includes("spring-teaser/build/email.html") && page.includes("spring-launch/build/email.html"), "overview page shows every email", page.slice(0, 300));
+    check(res.status === 200 && page.includes("spring-teaser/email.html") && page.includes("spring-launch/email.html"), "overview page shows every email", page.slice(0, 300));
     check((page.match(/<iframe /g) || []).length === 4 && page.includes("/compare?src="), "overview has 600px and 375px per email and a compare link", page.slice(0, 300));
     check(teaser?.compare && (await fetch(teaser.compare)).status === 200, "check_emails returns a working compare link per email");
     const bad = await fetch(r.data.overview.replace(/src=[^&]+/, "src=..%2Fx"));
@@ -553,6 +553,51 @@ if (oldProject && existsSync(path.join(oldProject, "pipeline.json"))) {
 
 r = await b.call("mark_setup_done");
 check(!r.isError && JSON.parse(readFileSync(path.join(dirs.data, "machine.json"), "utf8")).setupDone === true, "mark_setup_done writes machine.json");
+// ---------- tidy_emails: an email in the layout from before 0.13.0 ----------
+{
+  const C = "acme-outdoors";
+  r = await b.call("new_email", { client: C, name: "Old Layout" });
+  const old = path.join(ws, "clients", C, "emails", r.data.email || "old-layout");
+  const oldEmail = r.data.email || "old-layout";
+  check(!existsSync(path.join(old, "build")) && !existsSync(path.join(old, "qa")) && existsSync(path.join(old, "images")), "new_email makes only images/", r.text);
+  for (const d of ["build", "design", "qa/v1", "qa/v2", ".work"]) mkdirSync(path.join(old, d), { recursive: true });
+  writeFileSync(path.join(old, "build", "email.html"), "<html>old</html>");
+  writePng(path.join(old, "design", "figma.png"), 10, 10, () => [255, 255, 255, 255]);
+  writePng(path.join(old, "design", "band.png"), 10, 10, () => [0, 0, 0, 255]);
+  writeFileSync(path.join(old, "qa", "v1", "outlook-top.jpg"), "x");
+  writeFileSync(path.join(old, "qa", "v2", "published.html"), "<html>tested</html>");
+  writeFileSync(path.join(old, "qa", "v2", "klaviyo-render.html"), "<html>render</html>");
+  writeFileSync(path.join(old, ".work", "parent.png"), "x");
+  writeFileSync(path.join(old, "email.mjml"), "<mjml></mjml>");
+  const recFile = path.join(old, "email.json");
+  const rec = JSON.parse(readFileSync(recFile, "utf8"));
+  rec.version = 2;
+  rec.klaviyo = { publishedSha: createHash("sha256").update("<html>tested</html>").digest("hex") };
+  writeFileSync(recFile, JSON.stringify(rec));
+  mkdirSync(path.join(ws, "clients", C, "brand"), { recursive: true });
+
+  r = await b.call("tidy_emails", { client: C, emails: [oldEmail] });
+  const steps = (r.data.emails?.[0]?.steps || []).join("\n");
+  check(!r.isError && r.data.applied === false && /move build\/email.html → email.html/.test(steps) && /move design\/figma.png → design.png/.test(steps) && /move qa\/v2\/published.html → .tested.html/.test(steps) && /delete qa/.test(steps) && /delete .work/.test(steps) && existsSync(path.join(old, "qa")), "tidy_emails lists the steps and changes nothing without apply", r.text);
+  r = await b.call("tidy_emails", { client: C, emails: [oldEmail], scope: "work", apply: true });
+  check(!r.isError && !existsSync(path.join(old, ".work")) && existsSync(path.join(old, "qa")) && existsSync(path.join(old, "build")), "tidy_emails scope work removes only .work/", r.text);
+  r = await b.call("tidy_emails", { client: C, emails: [oldEmail], apply: true });
+  check(
+    !r.isError &&
+      readFileSync(path.join(old, "email.html"), "utf8") === "<html>old</html>" &&
+      existsSync(path.join(old, "design.png")) &&
+      readFileSync(path.join(old, ".tested.html"), "utf8") === "<html>tested</html>" &&
+      !["build", "design", "qa"].some((d) => existsSync(path.join(old, d))) &&
+      existsSync(path.join(old, "email.mjml")) &&
+      existsSync(path.join(old, "email.json")) &&
+      !existsSync(path.join(ws, "clients", C, "brand")),
+    "tidy_emails moves the kept files, deletes the rest, and keeps email.mjml and email.json",
+    r.text
+  );
+  r = await b.call("tidy_emails", { client: C, emails: [oldEmail] });
+  check(!r.isError && !r.data.emails.length && /Nothing to tidy/.test(r.data.note || ""), "tidy_emails: a tidy email needs nothing", r.text);
+}
+
 b.stop();
 
 // ---------- client handoff ----------
@@ -625,7 +670,7 @@ b.stop();
     check(!r.isError && r.data.final_html === null && r.data.no_link_found_for?.length === 1, "handoff: a wrong image matches nothing and writes nothing", r.text);
     r = await h.call("apply_client_image_links", { client: C, email: E, links: [clientUrl] });
     const finalHtml = r.data.final_html_absolute && existsSync(r.data.final_html_absolute) ? readFileSync(r.data.final_html_absolute, "utf8") : "";
-    const testedHtml = readFileSync(path.join(hDir, "build", "email.html"), "utf8");
+    const testedHtml = readFileSync(path.join(hDir, "email.html"), "utf8");
     check(!r.isError && r.data.only_image_links_changed === true && finalHtml === testedHtml.split(testUrl).join(clientUrl), "handoff: final HTML is the tested HTML with only the image link swapped", r.text);
     check(finalHtml.includes("CLIENT1") && !finalHtml.includes("TEST01"), "handoff: no test-account link is left");
 
@@ -667,10 +712,9 @@ b.stop();
       });
       check(!r.isError && r.data.missing_info.links.length === 3 && r.data.missing_info.text.length === 1 && !!r.data.missing_info.asked_at, "set_test_values splits missing information into links and text, and records the ask", r.text);
       await h.call("compile_email", { client: C, email: E });
-      const tested = readFileSync(path.join(hDir, "build", "email.html"), "utf8");
+      const tested = readFileSync(path.join(hDir, "email.html"), "utf8");
       // As upsert_template does: version 2 is published with this HTML, and a copy is kept. Then Litmus tests it.
-      mkdirSync(path.join(hDir, "qa", "v2"), { recursive: true });
-      writeFileSync(path.join(hDir, "qa", "v2", "published.html"), tested);
+      writeFileSync(path.join(hDir, ".tested.html"), tested);
       await h.call("update_email_record", { client: C, email: E, patch: { version: 2, klaviyo: { templateId: "T9", publishedSha: createHash("sha256").update(tested).digest("hex"), publishedAt: new Date().toISOString() } } });
       await pause();
       await h.call("update_email_record", { client: C, email: E, add_test: { litmus_email_id: "2", alerts: 0, findings: [] } });

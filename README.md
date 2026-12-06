@@ -145,17 +145,19 @@ The workspace is the folder you open Claude in (desktop app: pick the folder bef
     acme/
       client.json                Figma files, Litmus folder address, the client's Klaviyo account
       .cache/                    caches, incl. which images are already in the client's Klaviyo
-      brand/                     logos, colours, footer details
       emails/
         spring-sale/             one folder per email…
         black-friday/teaser/     …optionally grouped in subfolders
-          email.json             record: Figma node, version, Klaviyo template, images, test values, tests
           email.mjml             source
-          design/figma.png       the design reference
-          images/                exported images (2x)
-          build/email.html       compiled email
-          qa/v3/                 Klaviyo render and Litmus screenshots per version
-          handoff/v3/            for the client: images/ to upload, then <name>-final.html
+          email.html             compiled email
+          design.png             the design reference (from Figma)
+          images/                exported images (2x), uploaded to the Klaviyo test account
+          email.json             record: version, Klaviyo template, test values, rounds, fix plans
+          litmus/                screenshots of the latest Litmus round only (deleted by the next round)
+          handoff/v3/            after approval: images/ to upload, then <name>-final.html
+
+Older emails (before 0.13.0) have build/, design/ and qa/ folders. Ask Claude to tidy the client's
+folders: the tidy_emails tool lists the steps and changes them only after your yes.
 ```
 
 ## Daily use

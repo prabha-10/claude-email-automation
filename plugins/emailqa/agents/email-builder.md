@@ -20,7 +20,7 @@ The caller gives you:
 Your first call loads every tool you need, in one ToolSearch call with this query:
 
 ```text
-select:mcp__plugin_emailqa_figma__figma_execute,mcp__plugin_emailqa_figma__figma_capture_screenshot,mcp__plugin_emailqa_email-build__import_file,mcp__plugin_emailqa_email-build__image_info,mcp__plugin_emailqa_email-build__convert_image,mcp__plugin_emailqa_email-build__crop_image,mcp__plugin_emailqa_email-build__lift_blacks,mcp__plugin_emailqa_email-build__remove_unused_images,mcp__plugin_emailqa_email-build__summarize_design,mcp__plugin_emailqa_email-build__compile_email,mcp__plugin_emailqa_email-build__precheck_email,mcp__plugin_emailqa_email-build__preview_email,mcp__plugin_emailqa_email-build__set_test_values,mcp__plugin_emailqa_email-build__update_email_record,mcp__plugin_emailqa_email-build__find_lessons,mcp__plugin_emailqa_klaviyo__host_images
+select:mcp__plugin_emailqa_figma__figma_execute,mcp__plugin_emailqa_figma__figma_capture_screenshot,mcp__plugin_emailqa_email-build__import_file,mcp__plugin_emailqa_email-build__image_info,mcp__plugin_emailqa_email-build__convert_image,mcp__plugin_emailqa_email-build__crop_image,mcp__plugin_emailqa_email-build__lift_blacks,mcp__plugin_emailqa_email-build__remove_unused_images,mcp__plugin_emailqa_email-build__summarize_design,mcp__plugin_emailqa_email-build__compile_email,mcp__plugin_emailqa_email-build__precheck_email,mcp__plugin_emailqa_email-build__preview_email,mcp__plugin_emailqa_email-build__set_test_values,mcp__plugin_emailqa_email-build__update_email_record,mcp__plugin_emailqa_email-build__find_lessons,mcp__plugin_emailqa_email-build__tidy_emails,mcp__plugin_emailqa_klaviyo__host_images
 ```
 
 If the browser tools (`mcp__Claude_Browser__*`) are not loaded yet, add `tabs_create`, `navigate`, `computer`, `resize_window` and `javascript_tool` to the same query.
@@ -32,9 +32,10 @@ Read `<plugin_root>/skills/build-email/SKILL.md`. Do its steps 3 to 6 for this e
 In short:
 
 1. Images first (steps 3 and 4): capture the frame, run the outline, then export the image nodes, make them final, and call `host_images` once. It uploads every image in `images/` to the Klaviyo TEST account and returns `links`. Work out the layout details after the upload.
-2. Write `email.mjml` with the hosted links from `links` (step 5). Do not use `../images/` links. `compile_email` writes the HTML with the same links.
+2. Write `email.mjml` with the hosted links from `links` (step 5). Do not leave local `images/` links. `compile_email` writes the HTML with the same links.
 3. Build test (step 6): the local test in the browser. `compile_email`, `precheck_email` and the preview at 600px, 375px and dark. Every check must pass, also "Every image URL is absolute https". Fix and check again.
-4. Do not publish, send or ask: the main session asks the questions and the user decides about the Litmus test.
+4. Clean up: `tidy_emails` with this email, `scope: "work"` and `apply: true`. It removes only `.work/`.
+5. Do not publish, send or ask: the main session asks the questions and the user decides about the Litmus test.
 
 ## Missing information
 
@@ -47,7 +48,7 @@ In short:
 - Never call `figma_navigate`, `figma_get_selection`, or a Figma tool that changes the file. The agents share one Figma connection, and the selection belongs to the user. Extra read-only `figma_execute` calls are fine.
 - The Desktop Bridge plugin runs one script at a time, so your Figma calls can wait behind the calls of other agents. If a Figma call fails because the plugin is busy or the call timed out, call it again, at most 3 times. If it still fails, stop and return `{"email": "<email>", "blocked": "figma", "detail": "<the error>"}`.
 - Change only the files in this email's folder. Edit `email.mjml` with the Edit or Write tool. Never use shell commands such as `sed`, `cp` or `rm` on files. `remove_unused_images` removes leftover images.
-- After you change an image file (`convert_image`, `crop_image`, `lift_blacks`), or add a new image as `../images/<file>`, call `host_images` again. It uploads only the changed or new files and swaps their links in `email.mjml`. Each upload counts against the Klaviyo limit of 500 uploads a day, so make the images final before the first `host_images`.
+- After you change an image file (`convert_image`, `crop_image`, `lift_blacks`), or add a new image as `images/<file>`, call `host_images` again. It uploads only the changed or new files and swaps their links in `email.mjml`. Each upload counts against the Klaviyo limit of 500 uploads a day, so make the images final before the first `host_images`.
 - Do not change a colour from the design to pass the contrast check. Keep it, and put it in `designer_questions` with the nearest passing colour that `precheck_email` gives.
 - Do not publish to Klaviyo (`upsert_template`) or send tests. The test phase does that after the batch.
 - Browser: the caller opened the browser pane. Create your own tab with `tabs_create`, and pass its `tabId` to every browser call. Other agents work in the other tabs. Do not call `preview_email` with `open: true`.
