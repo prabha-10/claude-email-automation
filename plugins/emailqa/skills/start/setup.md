@@ -53,15 +53,16 @@ Call `check_connection` (klaviyo server).
 
 Look at the `litmus-address` check in `setup_status`. If it failed, the user adds their `...@litmusemail.com` address in the same plugin settings as the key. Test sends can go only to that address and its `+folder` variants.
 
-## 6. Litmus login in Chrome
+## 6. Litmus capture and sign-in
 
-Load the Claude in Chrome tools in one ToolSearch call, call `tabs_context_mcp`, open your own tab at https://litmus.com/home, and wait a few seconds.
+The test phase reads Litmus with a script, not through a browser that Claude drives. Look at the `litmus-capture` check in `setup_status`.
 
-- "Recent emails" shows: the step passed.
-- A login page shows: ask the user to log in to Litmus in Chrome (never type credentials), then check again.
-- The Chrome tools are not available: the Claude in Chrome extension is not connected. Ask the user to install or turn on the extension in Chrome and connect it to Claude, then check again.
+- Not installed: call `install_litmus_capture`. It needs Google Chrome and internet once. If Chrome is missing, give the user https://www.google.com/chrome and check again.
+- No sign-in saved: call `litmus_sign_in`. Tell the user what its `tell_user` says, in one message: sign in to Litmus in the Chrome window that opened, and leave the window open until it closes itself. Never type credentials. When the user says that it closed, call `setup_status` again.
 
-Close your tab afterwards.
+Litmus signs the user out after some time. Then `capture_litmus` returns `blocked: litmus_login`, and the test skill calls `litmus_sign_in` again.
+
+The handoff skill still uses Claude in Chrome for the client's Klaviyo. It checks that connection itself, at the first handoff.
 
 ## 7. Workspace folder
 

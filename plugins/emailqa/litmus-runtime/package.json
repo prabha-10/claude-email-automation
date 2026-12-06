@@ -1,0 +1,9 @@
+{
+  "name": "emailqa-litmus-runtime",
+  "version": "1.65.2",
+  "private": true,
+  "description": "Pinned playwright-core for the EmailQA Litmus capture. Setup copies this file and package-lock.json into the plugin's data folder and runs npm ci there. It drives the installed Google Chrome, so no browser download.",
+  "dependencies": {
+    "playwright-core": "1.65.2"
+  }
+}

@@ -6,6 +6,7 @@ import path from "node:path";
 import { VERSION } from "./common.mjs";
 import { claudeDir, dataDir, findWorkspace, litmusBases, pluginRoot, readMachine, sessionFolder } from "./workspace.mjs";
 import { bridgeManifest, figmaRuntimeStatus, FIGMA_PACKAGE } from "./figma-runtime.mjs";
+import { litmusRuntimeStatus } from "./litmus-runtime.mjs";
 
 const NAMES = new Set(["emailqa", "email-template-tester"]);
 
@@ -144,10 +145,23 @@ function litmusCheck() {
   };
 }
 
+function litmusCaptureCheck() {
+  const s = litmusRuntimeStatus();
+  return {
+    id: "litmus-capture",
+    ok: s.ok && !!s.signed_in_at,
+    detail: !s.installed
+      ? `Litmus capture not installed yet (wanted playwright-core ${s.expected})`
+      : `playwright-core ${s.installed} installed (wanted ${s.expected}). ${s.signed_in_at ? `Litmus sign-in saved ${s.signed_in_at}.` : "No Litmus sign-in saved yet."}`,
+    ...(!s.ok && { fix: "Call install_litmus_capture (needs Google Chrome), then litmus_sign_in." }),
+    ...(s.ok && !s.signed_in_at && { fix: "Call litmus_sign_in, and ask the user to sign in to Litmus in the Chrome window that opens." }),
+  };
+}
+
 export async function runSetupChecks() {
   const workspace = await findWorkspace();
   const machine = await readMachine();
-  const checks = [nodeCheck(), duplicateCopies(), otherFigmaServers(workspace), figmaServerCheck(), bridgeCheck(), litmusCheck()];
+  const checks = [nodeCheck(), duplicateCopies(), otherFigmaServers(workspace), figmaServerCheck(), bridgeCheck(), litmusCheck(), litmusCaptureCheck()];
   checks.push({
     id: "workspace",
     ok: !!workspace,
@@ -166,6 +180,6 @@ export async function runSetupChecks() {
     all_ok: checks.every((c) => c.ok),
     checks,
     not_checked_here:
-      "Klaviyo key (klaviyo server: check_connection), Figma bridge connection (figma_get_status with probe), Litmus login in Chrome (Claude in Chrome).",
+      "Klaviyo key (klaviyo server: check_connection), Figma bridge connection (figma_get_status with probe), whether the saved Litmus sign-in is still valid (capture_litmus reports blocked: litmus_login).",
   };
 }

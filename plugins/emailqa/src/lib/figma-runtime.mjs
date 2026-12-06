@@ -47,7 +47,7 @@ export function findNpmCli() {
   return candidates.find((c) => existsSync(c)) || null;
 }
 
-function run(cmd, args, opts) {
+export function run(cmd, args, opts) {
   return new Promise((resolve) => {
     let out = "";
     const child = spawn(cmd, args, { ...opts, windowsHide: true });

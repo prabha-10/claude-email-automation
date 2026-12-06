@@ -41,6 +41,7 @@ import {
 } from "./lib/workspace.mjs";
 import { runSetupChecks } from "./lib/setup-checks.mjs";
 import { installFigmaRuntime, prepareBridgeManifest } from "./lib/figma-runtime.mjs";
+import { DEFAULT_LITMUS_CLIENTS, LITMUS_PACKAGE, installLitmusRuntime, runLitmusCapture, startLitmusSignIn } from "./lib/litmus-runtime.mjs";
 import { cropImage, imageInfo, liftBlacks, pngToJpg, recompressJpg, sniff, solidPng } from "./lib/images.mjs";
 import { DARK_MODES, darkColor, simulateDark } from "./lib/dark-sim.mjs";
 // imageInfo here reads a file path; the handoff one fingerprints bytes (format, size, SHA-256).
@@ -112,6 +113,108 @@ tool(
         "Run it: right-click the canvas → Plugins → Development → Figma Desktop Bridge. Its panel turns green and shows READY.",
         "Importing is once per computer (and possibly once per Figma account). Running it is needed in each file, each time the file is opened.",
       ],
+    };
+  }
+);
+
+// ---------- Litmus capture ----------
+
+tool(
+  "install_litmus_capture",
+  `Install the pinned Litmus capture (${LITMUS_PACKAGE}) into this plugin's data folder on this computer. Needs internet once; takes up to a minute. It drives the installed Google Chrome, so it downloads no browser. Then call litmus_sign_in once.`,
+  {},
+  async () => {
+    const status = await installLitmusRuntime();
+    await updateMachine({ litmusCapture: status.installed, litmusCaptureInstalledAt: now() });
+    return { installed: true, ...status, next: status.signed_in_at ? "Ready. capture_litmus works now." : "Call litmus_sign_in, and ask the user to sign in to Litmus in the Chrome window that opens." };
+  }
+);
+
+tool(
+  "litmus_sign_in",
+  "Open a Chrome window on the Litmus sign-in page, for the user to sign in once. Returns at once. The user signs in and leaves the window open: it closes itself when the Litmus home page shows, and the sign-in is saved in the plugin's data folder (readable by this user only). Never type a password for the user. Call it only when capture_litmus returns blocked: litmus_login, or during setup.",
+  {},
+  async () => {
+    startLitmusSignIn();
+    return {
+      opened: true,
+      tell_user:
+        "A Chrome window opened on the Litmus sign-in page. Sign in there, then wait on the Litmus home page. Do not close the window: it closes itself after a few seconds.",
+      next: "When the user says that the window closed, call capture_litmus again.",
+    };
+  }
+);
+
+tool(
+  "capture_litmus",
+  `Read one email's latest Litmus test, read only, with no browser for you to drive. It finds the newest Litmus email of this email's [TEST] template that is newer than the recorded tests (it waits up to wait_s for it to arrive), and saves the full-length screenshot of each client into qa/v<version>/<client>.png: one image shows the whole email in that client. With checklist true it also returns the checklist as text: Send Readiness, First Impressions (inbox preview), Compliance (address, unsubscribe, one-click), Accessibility and Links. A client that has no image after timeout_s is listed in not_rendered and does not delay the others. Default clients: ${DEFAULT_LITMUS_CLIENTS.join(", ")}. Takes about 30 to 60 s. If it returns blocked: litmus_login, call litmus_sign_in.`,
+  {
+    client: clientArg,
+    email: emailArg,
+    clients: z.array(z.string()).optional().describe("Litmus client anchors, e.g. ol2021, ol2021dark, ol365dark, chromegmailnew, applemail26, iphone17, iphone16gmailappdark, android15gmailappdark"),
+    checklist: z.boolean().default(false).describe("Also read the checklist as text. Use it in round 1."),
+    timeout_s: z.number().int().min(10).max(120).default(30).describe("Seconds per client before it counts as not rendered"),
+    wait_s: z.number().int().min(0).max(600).default(180).describe("Seconds to wait for the test email to arrive in Litmus"),
+    litmus_email_id: z.string().optional().describe("Read this Litmus email instead of finding the newest one, e.g. to capture more clients of a round that is already captured"),
+  },
+  async ({ client, email, clients, checklist, timeout_s, wait_s, litmus_email_id }) => {
+    const e = await requireEmail(client, email);
+    const template = e.record.klaviyo?.templateName;
+    if (!template) throw new Error("This email has no [TEST] template yet. Call upsert_template and send_test_email first.");
+    const version = e.record.version;
+    const sends = Array.isArray(e.record.litmusSends) ? e.record.litmusSends : [];
+    if (!litmus_email_id && sends.at(-1)?.version !== version) {
+      throw new Error(`Version ${version} was not sent to Litmus yet. Call send_test_email first.`);
+    }
+    const ids = [...(e.record.tests || []), ...(e.record.litmusCaptures || [])]
+      .filter((t) => (t.version ?? 0) < version)
+      .map((t) => Number(t.litmus_email_id) || 0);
+    const outDir = path.join(e.emailDir, "qa", `v${version}`);
+    const list = clients?.length ? [...new Set(clients)] : DEFAULT_LITMUS_CLIENTS;
+    const r = await runLitmusCapture({
+      out: outDir,
+      template,
+      afterId: Math.max(0, ...ids),
+      waitS: wait_s,
+      clients: list,
+      timeoutS: timeout_s,
+      parallel: 6,
+      checklist,
+      ...(litmus_email_id && { emailId: litmus_email_id, folder: e.record.litmusCaptures?.findLast?.((c) => c.litmus_email_id === litmus_email_id)?.litmus_folder }),
+    });
+    if (r.blocked === "litmus_login") {
+      return { blocked: "litmus_login", next: "Call litmus_sign_in, ask the user to sign in in the Chrome window that opens, and call capture_litmus again after the window closes." };
+    }
+    if (!r.ok) throw new Error(r.error || "The Litmus capture failed.");
+    const rel = (f) => path.relative(e.emailDir, f).split(path.sep).join("/");
+    const results = r.results.map((x) => (x.file ? { ...x, file: rel(x.file) } : x));
+    e.record.litmusCaptures = [
+      ...(e.record.litmusCaptures || []),
+      {
+        at: now(),
+        version,
+        litmus_email_id: r.litmus_email_id,
+        litmus_folder: r.litmus_folder,
+        litmus_test_id: r.litmus_test_id,
+        captured: results.filter((x) => x.status === "ok").map((x) => x.client),
+        not_rendered: r.not_rendered,
+      },
+    ];
+    await saveRecord(e.recordFile, e.record);
+    return {
+      version,
+      template,
+      email_folder: e.emailDir,
+      litmus_email_id: r.litmus_email_id,
+      litmus_folder: r.litmus_folder,
+      litmus_test_id: r.litmus_test_id,
+      design: "design/figma.png",
+      images: results.filter((x) => x.status === "ok").map((x) => ({ client: x.client, file: x.file })),
+      not_rendered: r.not_rendered,
+      failed: results.filter((x) => x.status === "error").map((x) => ({ client: x.client, detail: x.detail })),
+      ...(r.checklist && { checklist: r.checklist }),
+      timing: r.timing,
+      next: "Give the images, the checklist text and design/figma.png to the emailqa:litmus-reviewer agent. Drop the not_rendered clients for the rest of this batch.",
     };
   }
 );

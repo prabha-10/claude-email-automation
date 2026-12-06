@@ -1,6 +1,6 @@
 ---
 name: test-email
-description: Phase 4 of EmailQA. Publish emails from a client's folder to the agency's Klaviyo TEST account as [TEST] templates and send them to Litmus. The build phase already hosted the images. Review the Litmus results against the Figma design with two reviewer agents per email, find the cause of each problem, plan the fix, and apply the fixes with one fixer agent per email. When the cause is not known, test several fixes side by side. Use when the user asks to test, QA, publish to Klaviyo, check in Litmus, or re-test an email after changes. The build-email skill goes on to it only after the user answered the build questions and said yes to round 1. Every Litmus round needs the user's yes.
+description: Phase 4 of EmailQA. Publish emails from a client's folder to the agency's Klaviyo TEST account as [TEST] templates and send them to Litmus. The build phase already hosted the images. Capture the Litmus screenshots with capture_litmus and review them against the Figma design with one reviewer agent per email, find the cause of each problem, plan the fix, and apply the fixes with one fixer agent per email. When the cause is not known, test several fixes side by side. Use when the user asks to test, QA, publish to Klaviyo, check in Litmus, or re-test an email after changes. The build-email skill goes on to it only after the user answered the build questions and said yes to round 1. Every Litmus round needs the user's yes.
 ---
 
 # Test emails in Klaviyo and Litmus
@@ -37,7 +37,7 @@ Rules:
 - Several emails: work on all the emails at the same time, and never wait for one email to finish a step before you start the next email.
   - Steps 1 and 2: call `check_emails` once for all the emails, in place of `compile_email` and `precheck_email` for each email.
   - Steps 3 to 5: one message with `upsert_template` for every email, then one message with `render_template` for every email, then one message with `send_test_email` for every email that the user's yes covers. These are fast tool calls, so they need no agents.
-  - Step 6: start every reviewer agent of every email in one message: two per email.
+  - Step 6: one message with `capture_litmus` for every email, then one message that starts one reviewer agent per email.
   - Step 8: start the research agents for all unknown problems in one message. After the user's yes to the next round, start one `emailqa:email-fixer` agent per email in one message.
 - Test client (`list_clients` shows `test_client: true`): the same rules. Demo values replace the missing information, but every round still needs a yes.
 
@@ -66,9 +66,9 @@ Follow these rules, so that missing information never starts a loop of rounds:
 - Klaviyo allows about 100 test sends a day per account (15 a minute). Each Litmus send uses one set of previews, one per selected email client.
 - The same `[TEST] <client> / <email>` template is updated every round.
 
-## 1. Litmus sign-in, pre-check and local preview
+## 1. Litmus capture, pre-check and local preview
 
-Check the Litmus sign-in once, first. Open `https://litmus.com/home` in a new Claude in Chrome tab. If a sign-in page shows, tell the user now, in one message, to sign in to Litmus in that Chrome profile. If the missing information has no `asked_at`, ask for it in the same message (see Missing information). Never press Sign in yourself, even on a filled-in form. Do steps 1 to 5 while you wait: the sends reach Litmus without the sign-in. Start the reviewers in step 6 only after the user says that they signed in and the home page shows. A reviewer that finds the sign-in page stops, so starting it earlier only costs time.
+The review reads Litmus with `capture_litmus`, a script that saves the screenshots. No browser is needed for the review. If `setup_status` shows that the `litmus-capture` check failed, call `install_litmus_capture` or `litmus_sign_in` as its fix says. A saved sign-in that has expired shows up later, as `blocked: litmus_login` from `capture_litmus` (see step 6). If the missing information has no `asked_at`, ask for it now (see Missing information).
 
 `compile_email`, then `precheck_email`. Fix every failure. The build phase hosted the images, so "Every image URL is absolute https" must pass: if it fails, go to step 2. Then `preview_email` and screenshot the compare page with the browser. There is one exception. If build-email built or changed this email in this session and checked its compare page, and nothing changed since, skip the screenshot. It shows 600px, 375px and one dark frame each for Apple Mail, Gmail App Android and classic Outlook on Windows. Fix anything visible before you spend a Litmus round.
 
@@ -96,27 +96,34 @@ Round 1: the build questions asked "Start Litmus round 1?". Send only the emails
 
 ## 6. Review in Litmus
 
-Start `emailqa:litmus-reviewer` agents. They run on Sonnet in a fresh context, which is faster than doing the review here. Give each agent: `client`, `email`, `version`, the template name, the client's Litmus folder (if known), the send time, the path of `design/figma.png`, its clients, and `checklist`. From round 2 on, also give it the items of the last fix plan that concern its clients: for each item, the client apps to check, the `proof` line, and the variant ids. Each agent saves screenshots into `qa/v<version>/` and returns what it saw as JSON.
+Two parts: capture the screenshots, then review them.
 
-Round 1: two agents per email, in the same message as the agents of the other emails. A review then takes about half the time.
+### Capture
 
-| Agent | Clients | `checklist` |
+Call `capture_litmus` for every email of the round, all in one message. It waits for the test email to arrive in Litmus (up to `wait_s`), then saves one full-length image per client into `qa/v<version>/`. It takes about 30 to 60 s.
+
+| Round | `clients` | `checklist` |
 |---|---|---|
-| A, desktop | Outlook 2021, Gmail (Chrome), and the Outlook dark clients that the pre-check names (Outlook 2021 dark, Outlook 365 dark) | true |
-| B, mobile | Apple Mail, iPhone (latest), Gmail App Android dark, and Gmail App iOS dark if the pre-check names it | false |
+| 1 | Leave out: the default is Gmail (Chrome), Outlook 2021, Outlook 2021 dark, Apple Mail, iPhone 17 and Gmail App iOS dark. Add the dark clients that a "Dark mode," pre-check warning names, for example `ol365dark` or `android15gmailappdark`. | true |
+| 2 and later | Only the clients of the plan items. | false |
 
-From round 2 on: one agent per email, with only the clients of the plan items, and `checklist` false. If two agents would each open only one client, use one.
+- A client in `not_rendered` did not render in Litmus. Do not ask for it again in this batch, and name it in the round report. A client that never rendered in two batches goes into `library/known-noise.md`.
+- `blocked: litmus_login`: call `litmus_sign_in`, tell the user its `tell_user` text, and stop until the user says that the window closed. Then call `capture_litmus` again. Never type credentials.
+- Another error: quote it in the round report. If the capture cannot run at all, follow [litmus-review.md](litmus-review.md) in Claude in Chrome.
 
-- The pre-check or the plan can need more clients. Name them in the brief of the agent of that group. After a "Dark mode," warning in the pre-check, add the dark clients it names. The agent file lists their anchors.
-- Known limits: before round 1, call `find_lessons` for each "Dark mode," warning and each near-black photo warning. If the lessons show only failed fixes or ideas for that client and symptom, and no plan item tests a fix in this round, give it to the agent as `known_limits` (client and area). The agent then takes one screenshot of that area, not a full scroll.
-- Do not add browser rules, link forms or waits to the brief. The agent file holds the tested ones. Put a new browser fact in the agent file, so that every later review gets it.
-- The agent returns `timing` per stage and any `blocked_tools`. Use them in the round report.
+Anchors of other clients: `ol365dark` (Outlook 365 dark), `ol365`, `outlookformac`, `outlookforwindows`, `outlookcom`, `iphone17dark`, `android15gmailapp`, `android15gmailappdark`, `ipadgen10`, `chromeyahoo`. The detail view of each Litmus client shows its anchor in the address.
 
-If the agent tool is not available, follow [litmus-review.md](litmus-review.md) yourself.
+### Review
+
+Start one `emailqa:litmus-reviewer` agent per email, all in one message. It runs on Sonnet and needs no browser. Give each agent: `client`, `email`, `version`, `email_folder`, `images`, `not_rendered`, and `checklist` (round 1) from the `capture_litmus` result. From round 2 on, also give it the items of the last fix plan: for each item, the client apps, the `proof` line, and the variant ids. Each agent returns what it saw as JSON.
+
+- Known limits: before round 1, call `find_lessons` for each "Dark mode," warning and each near-black photo warning. If the lessons show only failed fixes or ideas for that client and symptom, and no plan item tests a fix in this round, give it to the agent as `known_limits` (client and area). Also give it every item of the email's `accepted_limits` (in `email.json`), so that the agent does not report an accepted result again.
+- A finding that the agent lists in `same_as_design` is not a problem. Do not check it again.
+- Before you put a finding in the plan, open its image yourself if the finding is surprising, or if two emails disagree on it.
 
 ## 7. Record the round
 
-With two agents per email, join their JSON first: `alerts`, `compliance` and `preview_text_seen` come from agent A. `findings`, `plan_checks`, `variants` and `known_limits_seen` are the two lists together. Record each email as soon as both of its agents return.
+Record each email as soon as its agent returns. Use `litmus_email_id` from `capture_litmus`.
 
 Sort the findings with the workspace's `library/known-noise.md` into three groups:
 
@@ -169,7 +176,7 @@ At the end of every round, send one report in ASD-STE100 style (see Report style
    - One table for each email, or one table for the batch with an email column: client app, problem, cause and its source, planned fix, screenshot path.
    - Account side and optional findings in one short list.
    - Known limits: the client apps, what they show, and why no fix is planned.
-   - Rounds used and rounds left for each email, and the review time from the agents' `timing`.
+   - Rounds used and rounds left for each email, the clients that did not render, and the capture time from `capture_litmus` `timing`.
 
 ## Variants
 

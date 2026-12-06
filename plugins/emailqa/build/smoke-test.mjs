@@ -353,7 +353,15 @@ if (!r.isError) {
   const agent = readFileSync(path.join(root, "agents", "email-builder.md"), "utf8");
   check(/^name: email-builder$/m.test(agent) && /^model: inherit$/m.test(agent) && /figma_get_selection/.test(agent), "email-builder agent is defined and keeps off the shared selection");
   const reviewer = readFileSync(path.join(root, "agents", "litmus-reviewer.md"), "utf8");
-  check(/checklist\/tests\/<test id>#<anchor>/.test(reviewer) && /at most 10 seconds/.test(reviewer) && /iphone16gmailappdark/.test(reviewer) && /ONE `import_file` call/.test(reviewer), "litmus-reviewer has the tested link form, the 10 s wait limit, the dark anchors and one save call");
+  {
+    // The reviewer reads the capture_litmus images and needs no browser; the Chrome steps live in the fallback page.
+    const fallback = readFileSync(path.join(root, "skills", "test-email", "litmus-review.md"), "utf8");
+    const loads = [...reviewer.matchAll(/mcp__plugin_emailqa_email-build__([a-z_]+)/g)].map((m) => m[1]);
+    check(!/claude-in-chrome|tabs_create|browser_batch/.test(reviewer) && /figma\.png/.test(reviewer) && /same_as_design/.test(reviewer) && loads.length > 0 && loads.every((n) => names.includes(n)), "litmus-reviewer reads images without a browser and loads only tools that exist", loads.join(", "));
+    check(/checklist\/tests\/<test id>#<anchor>/.test(fallback) && /at most 10 seconds/.test(fallback) && /iphone16gmailappdark/.test(fallback), "the Chrome fallback keeps the tested link form, the 10 s wait limit and the dark anchors");
+    check(["install_litmus_capture", "litmus_sign_in", "capture_litmus"].every((n) => names.includes(n)), "the Litmus capture tools are registered");
+    check(existsSync(path.join(root, "scripts", "litmus-capture.mjs")) && existsSync(path.join(root, "litmus-runtime", "package-lock.json")), "the capture script and the pinned runtime ship with the plugin");
+  }
   {
     // Every skill writes its reports in the same ASD-STE100 style, and the agents write their sentences in it.
     const styleOf = (name) => (readFileSync(path.join(root, "skills", name, "SKILL.md"), "utf8").match(/## Report style\n[\s\S]*?(?=\n## )/) || [""])[0];

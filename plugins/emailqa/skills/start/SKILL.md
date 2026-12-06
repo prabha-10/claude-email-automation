@@ -13,7 +13,7 @@ An email goes through these phases:
 1. Build: one agent per email exports the images from Figma and uploads them to the Klaviyo TEST account first, then writes the MJML and HTML with the CDN links (build-email skill).
 2. Build test: the same agent tests the email locally in the browser: compile, pre-check, and preview at 600px, 375px and dark.
 3. Questions: one set of questions for the batch: missing information, the doubts of the build, and "Start Litmus round 1?". Then the flow stops and waits. A test client gets demo values for missing links.
-4. Litmus test: only after the answers. Publish, send, two reviewer agents per email, plan, one fixer agent per email (test-email skill). Every round needs the user's yes, and every round ends with a round report and questions.
+4. Litmus test: only after the answers. Publish, send, capture the Litmus screenshots with `capture_litmus`, one reviewer agent per email, plan, one fixer agent per email (test-email skill). Every round needs the user's yes, and every round ends with a round report and questions.
 5. Handoff: the client's Klaviyo (handoff-email skill). A test client has no handoff.
 
 ## Report style

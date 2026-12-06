@@ -15,7 +15,7 @@ Works in the Claude desktop app (Code tab) and the terminal, on macOS and Window
 - Claude Code (terminal, the desktop app's Code tab, or VS Code)
 - [Node.js](https://nodejs.org) 20 LTS or newer, and git
 - Figma Desktop (the app, not the browser)
-- Google Chrome with the Claude in Chrome extension, logged in to Litmus (and, for handoffs, to the client's Klaviyo)
+- Google Chrome. The Litmus review runs a script in Chrome, and you sign in to Litmus once in a window it opens. For handoffs: the Claude in Chrome extension, logged in to the client's Klaviyo
 - A Klaviyo **test** account (never a client's) and a Litmus account
 
 The quick install below checks these for you and offers to install Node.js and git.
@@ -71,7 +71,7 @@ Rules
 
    Daily flow, one workspace folder with one folder per client
    - The folder I open Claude in is the workspace. /emailqa:start makes it one without asking, and client folders go inside it.
-   - /emailqa:start  → first run: checks the install, installs the Figma server, guides the Figma bridge, checks the Klaviyo key, Litmus address and Litmus login in Chrome. Then it picks the client from my message, the open Figma file, or the only client, and asks only if it cannot tell.
+   - /emailqa:start  → first run: checks the install, installs the Figma server, guides the Figma bridge, checks the Klaviyo key and Litmus address, installs the Litmus capture and opens a window for the one-time Litmus sign-in. Then it picks the client from my message, the open Figma file, or the only client, and asks only if it cannot tell.
    - Select the email frame in Figma (or paste its link), then /emailqa:build-email. Claude first asks which client (existing folder or new name). One agent builds each email at the same time: it uploads the images to my Klaviyo test account first, writes the MJML and HTML with the CDN links, and tests it locally in the browser. check_emails then pre-checks them all in one call. The build ends with one set of questions (missing links, doubts, "start Litmus round 1?") and stops.
    - /emailqa:test-email  → [TEST] template in my Klaviyo test account, test send to Litmus, review and fixes. At most 2 Litmus rounds per email, plus one confirm round after test variants are resolved. Before it changes the email, it finds the cause of each problem (lessons file, then the web), writes a fix plan, and tests several fixes side by side when the cause is not known. Every fix that was tried, also a failed one, goes into the workspace's library/lessons.md. Two Sonnet agents review each email in Litmus at the same time (desktop clients and mobile clients), and one fixer agent per email applies the fix plan. Every round needs my yes, also round 1 and also for a test client, and every round ends with a round report and questions.
    - /emailqa:handoff-email  → once approved: images and final template into the client's Klaviyo, after one question that covers the upload and the import
@@ -126,7 +126,7 @@ The first time on a computer it sets everything else up, one step at a time:
 - checks Node, duplicate plugin copies and stray Figma servers
 - installs the Figma server (once, needs internet, then you start one new session)
 - connects the Figma Desktop Bridge: you import one plugin file in Figma, once per computer. Choose **Plugins → Development → Import plugin from manifest** and pick `~/.figma-console-mcp/plugin/manifest.json` (Windows: `%USERPROFILE%\.figma-console-mcp\plugin\manifest.json`), then run the **Desktop Bridge** plugin in your design file
-- checks the Klaviyo key, the Litmus address and the Litmus login in Chrome
+- checks the Klaviyo key and the Litmus address, installs the Litmus capture, and opens a window for the one-time Litmus sign-in
 - makes the folder you opened Claude in the workspace (other files in it stay as they are)
 
 It remembers that setup is done on this computer. Next time it goes straight to choosing a client.
@@ -169,7 +169,7 @@ Talk to Claude in plain language, or type the slash command. The plugin's skills
 | "Build the 3 selected frames" | build-email: one agent per email at the same time, then one pre-check and one overview page for all |
 | "Make the headline smaller" | build-email: edit, recompile, re-check |
 | "The shop link is https://…" | the real value goes into every email that has that test value |
-| "Test it in Litmus" / "re-test after the fixes" | test-email: publish `[TEST]` template, send to Litmus, two reviewers per email, fixer agents |
+| "Test it in Litmus" / "re-test after the fixes" | test-email: publish `[TEST]` template, send to Litmus, capture the screenshots with a script, one reviewer per email, fixer agents |
 | "This client is only for testing" | a test client: demo links and details with no question, and no handoff |
 | "It's approved, hand it off to the client" / pasting the client's image links | handoff-email: images and final template into the client's Klaviyo |
 
