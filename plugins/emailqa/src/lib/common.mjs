@@ -3,7 +3,7 @@
 import { readFile, writeFile, mkdir, rename } from "node:fs/promises";
 import path from "node:path";
 
-export const VERSION = "0.13.1";
+export const VERSION = "0.13.2";
 
 export const now = () => new Date().toISOString();
 

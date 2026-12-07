@@ -5,7 +5,7 @@ Learned from real Litmus runs. Follow all of them unless the user says otherwise
 ## Document
 
 - `<mjml lang="en">`, an `mj-title`, and an `mj-preview` of 90 to 130 characters written from the email's content. Litmus flags preview text under 90 characters. Short preview text also runs on into the first alt text in the inbox.
-- `mj-body width="600px"` with the page background color.
+- `mj-body width="600px"` with no `background-color`. The email stays a 600px column, and the email app paints the area around it: light in light mode, dark in dark mode. Put the design's page colour on the sections inside the column, never on `mj-body`. If the Figma frame is wider than 600px and shows a colour around the email, leave that colour out and list it in the Design changes part of the report. `precheck_email` fails when `mj-body` has a background colour.
 - `<mj-breakpoint width="480px" />`. Columns stack on mobile.
 - Inset content bands (a colored band narrower than the body): put the sections inside `mj-wrapper` with side padding and give each section its own background.
 - Keep the compiled HTML under 90 KB. Gmail clips at about 102 KB, and Klaviyo's link tracking adds bytes.
@@ -89,7 +89,7 @@ Give each gap exactly one owner. Do not stack section padding and column padding
 
 Read `library/client-behavior.md` before you style colours, logos or dark areas. It says what each email client does in dark mode, with sources. The rules below follow from it. Add a fix marked "Not tested by us" as a Litmus variant next to the plain version. Do not make it the only change.
 
-- Give `mj-body` and every `mj-section` a background colour. Apple Mail shows its dark window behind an area without one, and dark text disappears there.
+- Give every top-level `mj-section`, `mj-wrapper` and `mj-hero` a background colour, also the footer and spacer sections. Apple Mail shows its dark window behind an area without one, and dark text disappears there. No text sits outside the sections, so `mj-body` stays without a colour. `precheck_email` fails when a top-level section has no background colour.
 - By default, leave out dark styles and the `color-scheme` meta tags. Without the meta tags, Apple Mail shows the light design unchanged. With the meta tags and no dark styles, Apple Mail inverts some colours. When the design has a dark version, or the user asks for one, add the dark styles below.
 - Very dark text on a mid-tone coloured band fails in Gmail App Android. Gmail lightens the text and leaves the band, so the text turns pale. In black-friday, `#032d06` text on a `#f9ca0a` band turned pale mint. American Express puts the limit at about 20% grey (`#cccccc`). The yellow `#f9ca0a` has about the same luminance.
   - Do not repeat the band colour as `bgcolor` or as a small tiled background image. Both failed.

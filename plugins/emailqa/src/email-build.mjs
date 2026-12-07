@@ -1239,7 +1239,40 @@ tool(
   async ({ client, email, check_urls }) => precheckOne(await requireEmail(client, email), { check_urls })
 );
 
-async function precheckOne(e, { check_urls = true, checkUrl = urlChecker() } = {}) {
+// mj-body colour and the top-level sections without a colour. A section counts as coloured through its own
+// background-color or background-url, an mj-class, or an mj-attributes default (mj-all or its tag).
+function backgroundChecks(src) {
+  const body = src.match(/<mj-body\b([^>]*)>([\s\S]*?)<\/mj-body>/i);
+  if (!body) return null;
+  const hasBg = (attrs) => /\bbackground-(?:color|url)\s*=\s*"[^"]+"/i.test(attrs || "");
+  const defaults = (src.match(/<mj-attributes>([\s\S]*?)<\/mj-attributes>/i) || [])[1] || "";
+  const tagDefault = (tag) => hasBg((defaults.match(new RegExp(`<${tag}\\b([^>]*?)\\/?>`, "i")) || [])[1]);
+  const classes = new Map([...defaults.matchAll(/<mj-class\b([^>]*?)\/?>/gi)].map((m) => [(m[1].match(/\bname\s*=\s*"([^"]+)"/i) || [])[1], hasBg(m[1])]));
+  const allDefault = tagDefault("mj-all");
+  const inner = body[2].replace(/<!--[\s\S]*?-->/g, "");
+  const missing = [];
+  let depth = 0;
+  let count = 0;
+  for (const m of inner.matchAll(/<(\/?)(mj-section|mj-wrapper|mj-hero)\b([^>]*?)(\/?)>/gi)) {
+    const [, close, tag, attrs, self] = m;
+    if (close) {
+      depth = Math.max(0, depth - 1);
+      continue;
+    }
+    if (depth === 0) {
+      count++;
+      const names = ((attrs.match(/\bmj-class\s*=\s*"([^"]+)"/i) || [])[1] || "").split(/\s+/).filter(Boolean);
+      if (!(hasBg(attrs) || allDefault || tagDefault(tag) || names.some((n) => classes.get(n)))) {
+        const text = inner.slice(m.index + m[0].length, m.index + m[0].length + 600).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 40);
+        missing.push(`${tag} ${count}${text ? ` ("${text}")` : ""}`);
+      }
+    }
+    if (!self) depth++;
+  }
+  return { bodyColor: (body[1].match(/\bbackground-color\s*=\s*"([^"]+)"/i) || [])[1] || null, missing, count };
+}
+
+async function precheckOne(e,{ check_urls = true, checkUrl = urlChecker() } = {}) {
   const file = emailHtmlFile(e.emailDir);
   const html = await readFile(file, "utf8").catch(() => {
     throw new Error("No email.html yet. Run compile_email first.");
@@ -1288,6 +1321,14 @@ async function precheckOne(e, { check_urls = true, checkUrl = urlChecker() } = {
     add(n >= 90 && n <= 130, "Preview text is 90–130 characters (Litmus flags shorter)", `${n} characters`);
   } else {
     add(false, "Email has an mj-preview (90–130 characters)", "No mj-preview in email.mjml");
+  }
+
+  // The email is a 600px column: the email app paints the area around it (light or dark), and every
+  // top-level section carries its own colour, so no text sits on the app's background.
+  const bg = backgroundChecks(mjmlSrc);
+  if (bg) {
+    add(!bg.bodyColor, "mj-body has no background colour (the email app paints the area around the 600px email)", bg.bodyColor ? `mj-body background-color="${bg.bodyColor}": move the colour onto the sections` : undefined);
+    add(bg.missing.length === 0, "Every top-level section has a background colour", bg.missing.length ? `no background colour: ${bg.missing.join("; ")}` : `${bg.count} sections`);
   }
 
   const placeholder = /\bexample\.(com|org|net)\b/i.test(html);

@@ -249,6 +249,8 @@ const failedText = JSON.stringify(r.data.failed);
 check(/contrast/i.test(failedText) && /#9a9a9a/i.test(failedText), "precheck catches footer contrast");
 check(/nearest passing text colour #[0-9a-f]{6} \([\d.]+:1, (also readable|but a dark frame)/.test(failedText), "precheck suggests the nearest passing colour", failedText);
 check(/absolute https/i.test(failedText), "precheck catches local images");
+check(/mj-body has no background colour/.test(failedText) && /#f6f6f3/.test(failedText), "precheck fails a background colour on mj-body", failedText);
+check(!/Every top-level section has a background colour/.test(failedText), "precheck passes sections that all have a colour", failedText);
 check(/hero\.jpg/.test(failedText), "precheck catches a local background image", failedText);
 check(/Preview text is 90/.test(failedText), "precheck catches preview text under 90 characters", failedText);
 check(/example\.com/i.test(failedText), "precheck catches example.com before it's recorded");
@@ -321,7 +323,7 @@ if (!r.isError) {
   writeFileSync(
     path.join(ws, "clients", C, "emails", "spring-campaign", "spring-launch", "email.mjml"),
     `<mjml lang="en"><mj-head><mj-title>Launch</mj-title><mj-preview>The spring range is here. New jackets, new boots and free delivery on every order this week only.</mj-preview></mj-head>
-<mj-body width="600px" background-color="#ffffff"><mj-section background-color="#ffffff"><mj-column>
+<mj-body width="600px"><mj-section background-color="#ffffff"><mj-column>
 <mj-text font-size="16px" color="#222222">Hello {{ first_name|default:"there" }}</mj-text>
 <mj-text font-size="12px" color="#444444"><a href="{% unsubscribe_link %}" style="color:#444444">Unsubscribe</a></mj-text>
 </mj-column></mj-section></mj-body></mjml>`
