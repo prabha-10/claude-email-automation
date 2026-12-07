@@ -37,7 +37,8 @@ Use this order, and leave out a part that is empty:
 1. Result: one sentence that says what is true now.
 2. Your action: numbered steps for the user. One instruction per step, in the imperative.
 3. Missing information: numbered questions, one value per question.
-4. Details: short sentences, or a table to compare emails or clients.
+4. Design changes: a table of the problems that a change in Figma can remove or improve. Give the emails, the client apps, the problem, the change in Figma, and the effect ("removes it" or "only looks better").
+5. Details: short sentences, or a table to compare emails or clients.
 
 Rules:
 
@@ -150,7 +151,7 @@ If the user selects or links two or more frames, build the emails at the same ti
 5. Start at most 5 agents in one message. The Figma plugin runs one script at a time, so more agents wait for each other. When the first agents return, start the next ones.
 6. When all agents return, call `check_emails` with the list of emails and `open: true`. It compiles and pre-checks every email in one call. It also opens the `overview` page, which shows every email at 600px and 375px with a link to each compare page. Every email must pass "Every image URL is absolute https". If one does not, call `host_images` for it.
 7. Make the batch the same: if two agents made different choices for the same thing (a footer, a link, an icon size, spacer cells), change them to one choice before the test. Then call `check_emails` once again.
-8. Report in one table: the email, the pre-check result, the guesses, the questions for the designer and what is still wrong. Then give the `overview` link.
+8. Report in one table: the email, the pre-check result, the guesses and what is still wrong. Put the questions for the designer in the "Design changes" part (see Report style): each design colour that fails the contrast check, each text that can wrap with a fallback font in a narrow column, and each simplification that changes the look. Give a concrete Figma change for each, for example "masthead side text on one line above the logo". The test-email skill keeps this section in every round report. Then give the `overview` link.
 9. Questions (phase 3), as in step 7, once for the whole batch: the `missing_info` list from `check_emails` (each value once for all the emails), the `questions` of every agent, the designer questions, and last "Start Litmus round 1 for these N emails?". Give each question the emails it is about. Then call `set_test_values` with `asked: true` for each email.
 10. Stop and wait for the answers. When they come, apply them to every email that they are about (one `email-fixer` agent per email if several emails need edits), call `check_emails` once, and go on to the test-email skill only after a yes to round 1.
 

@@ -25,7 +25,8 @@ Use this order, and leave out a part that is empty:
 1. Result: one sentence that says what is true now.
 2. Your action: numbered steps for the user. One instruction per step, in the imperative.
 3. Missing information: numbered questions, one value per question.
-4. Details: short sentences, or a table to compare emails or clients.
+4. Design changes: a table of the problems that a change in Figma can remove or improve. Give the emails, the client apps, the problem, the change in Figma, and the effect ("removes it" or "only looks better").
+5. Details: short sentences, or a table to compare emails or clients.
 
 Rules:
 

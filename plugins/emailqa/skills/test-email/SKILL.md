@@ -16,7 +16,8 @@ Use this order, and leave out a part that is empty:
 1. Result: one sentence that says what is true now.
 2. Your action: numbered steps for the user. One instruction per step, in the imperative.
 3. Missing information: numbered questions, one value per question.
-4. Details: short sentences, or a table to compare emails or clients.
+4. Design changes: a table of the problems that a change in Figma can remove or improve. Give the emails, the client apps, the problem, the change in Figma, and the effect ("removes it" or "only looks better").
+5. Details: short sentences, or a table to compare emails or clients.
 
 Rules:
 
@@ -27,6 +28,19 @@ Rules:
 - Do not use contractions, semicolons, em dashes or bold for emphasis.
 - Give each number with its unit, for example 44px, 10 s or 1.2 MB.
 - Quote a tool error as it is. Do not shorten it.
+
+## Design changes
+
+A problem that the code cannot fix well is not ignored. Put it in its own section, "Design changes", in every round report and in the final report. Leave the section out only when it is empty.
+
+Put these problems in it:
+
+- Each known limit and each item of `accepted_limits`, every round, until the design changes. An accepted limit stays on the list. The user accepted it for this send, not for the design.
+- Each wrap or overflow caused by a fallback font (for example Gmail without the web font).
+- Each design colour that fails the contrast check or changes badly in a dark client.
+- Each code fix that failed, where a design change can remove the cause.
+
+For each problem, give one table row: the emails, the client apps, the problem, the change in Figma, and the effect. The effect is "removes it" or "only looks better" (for example, a colour that a dark client still changes). Give a concrete change, for example "masthead side text on one line above the logo", not "simplify the header". If no design change can help, say so in the effect column.
 
 ## How to work
 
@@ -145,7 +159,7 @@ Do step 8 up to the plan for every email of the round. Then show the round repor
 
 ## 8. Diagnose, plan, fix
 
-If "Our email" has no open problem, the email is ready. If `missing_info` is still open, list it once (see Missing information). Then suggest the handoff-email skill (phase 5). A test client has no handoff: report the email as done.
+If "Our email" has no open problem, the email is ready. If `missing_info` is still open, list it once (see Missing information). Give the "Design changes" section for the known and accepted limits that are left. Then suggest the handoff-email skill (phase 5). A test client has no handoff: report the email as done.
 
 If a problem is open, do not edit yet. For each open problem:
 
@@ -158,7 +172,7 @@ If a problem is open, do not edit yet. For each open problem:
 7. After the yes, make the changes, with the user's answers. One email: make them here. Several emails: start one `emailqa:email-fixer` agent per email, all in one message. Give each agent `client`, `email`, `version`, its plan items, and `plugin_root` (the folder two levels above this skill). If the same fix goes into several emails (for example the footer), say in each brief that the result must be the same as in the other emails.
 8. When the fixers return, call `check_emails` once for the emails that changed. Then do steps 3 to 7 again for those emails, with `user_approved: true` from this yes. An email that did not change gets no new round.
 
-If the cause stays unknown after the search and no fix is possible in code, do not send another round. Report the problem to the user with its screenshot, what was tried, and the options (for example text as an image, or a design change).
+If the cause stays unknown after the search and no fix is possible in code, do not send another round. Report the problem to the user with its screenshot, what was tried, and the options (for example text as an image). Put the design change for it in the "Design changes" section.
 
 If the user asks for a round beyond the limit, call `send_test_email` with `extra_round: true` and `user_approved: true`. It still needs a plan.
 
@@ -172,10 +186,11 @@ At the end of every round, send one report in ASD-STE100 style (see Report style
    - Each decision that only the user can make: a design change, a known limit to accept, a variant to keep, a missing text value.
    - The last question: "Start Litmus round <N+1> for <emails> with the plan below?" If no email has a planned fix, ask instead whether the emails are ready for the handoff.
    - Then ask the decisions with one AskUserQuestion card (at most 4 questions, the next-round question last). Each card question names the emails, because the user can see only the card while it is open.
-4. Details:
+4. Design changes: the table from "Design changes", with every known limit, accepted limit, fallback-font problem and failed fix that a design change can remove or improve.
+5. Details:
    - One table for each email, or one table for the batch with an email column: client app, problem, cause and its source, planned fix, screenshot path.
    - Account side and optional findings in one short list.
-   - Known limits: the client apps, what they show, and why no fix is planned.
+   - Known limits: the client apps, what they show, and why no code fix is planned. The design change for each one is in part 4.
    - Rounds used and rounds left for each email, the clients that did not render, and the capture time from `capture_litmus` `timing`.
 
 ## Variants

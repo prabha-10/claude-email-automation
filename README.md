@@ -179,7 +179,9 @@ Each email goes through these phases: client question → build (images uploaded
 
 **Missing information.** A design can lack real links or an address. Claude then records fake test values for each email. Until you replace them, the pre-check warns. Claude asks for all of them once, in one question card at the top of the build report. Open links never stop the Litmus test. A test client gets demo values with no question. A real client never gets demo links: the tool refuses them. After the Litmus test, a real link can replace a test link with no new round, because the handoff proves that only link addresses changed. If a text value (an address, a code) comes after the test, it costs one round. So Claude asks for text values first.
 
-**Report style.** Every result and summary follows ASD-STE100 Simplified Technical English: the result first, then the steps for you, then the missing information, then the details.
+**Report style.** Every result and summary follows ASD-STE100 Simplified Technical English: the result first, then the steps for you, then the missing information, then the design changes, then the details.
+
+**Design changes.** A problem that the code cannot fix well is not hidden as a known limit. Every build report and round report has a "Design changes" table: the emails, the client apps, the problem, a concrete change in Figma, and whether it removes the problem or only makes it look better. Accepted limits stay in the table every round, until the design changes.
 
 **Litmus folders.** Give a client its Litmus folder's test address (a `+code` variant of yours) and its tests land in that folder.
 
